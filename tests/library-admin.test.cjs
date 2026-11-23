@@ -13,7 +13,7 @@ test("百舸文库 links only to the user-facing library; admin demo remains ava
   vm.runInNewContext(read("src/data.js"), context);
   const item = context.window.BaigeData.findNavItem("library");
   assert.ok(item);
-  assert.deepEqual(Array.from(item.children), ["文库首页"]);
+  assert.deepEqual(Array.from(item.children), ["文库首页", "百舸权益"]);
   assert.equal(item.subnav, false);
   assert.equal(item.files, undefined);
   assert.ok(item.file.startsWith("pages/library.html"), item.file);
@@ -108,7 +108,7 @@ test("library admin page keeps the full file and permission views behind the pla
 
 test("own department is hidden and department no-grant revokes all permissions", () => {
   const html = read("pages/library-admin.html");
-  assert.match(html, /DEPTS\.filter\(d => d !== adminDept\)/);
+  assert.match(html, /authorizationDepartments\(\)\.filter\(d => d !== adminDept\)/);
   assert.match(html, /不授权（收回该部门全部权限）/);
   assert.match(html, /function pickNone\(\)\{ selectedLevel=0; revokeGrantMode='limited'/);
   assert.match(html, /已收回该部门在 /);

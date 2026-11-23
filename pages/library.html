@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>百舸文库 · 百舸数智平台</title>
   <link rel="stylesheet" href="../styles.css" />
-  <link rel="stylesheet" href="../library.css?v=20261026-store" />
+  <link rel="stylesheet" href="../library.css?v=20261123-rights-filters" />
 </head>
 <body class="module-page" data-page="library">
   <main class="module-main">
@@ -26,11 +26,9 @@
               <button class="ai-btn" type="button" data-action="ai-search"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8zM19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></svg>AI智能检索</button>
             </div>
           </div>
-          <div class="scope-row">
-            <label for="libraryDept">当前部门</label>
-            <select id="libraryDept" aria-label="当前部门"></select>
-            <label for="libraryUser">当前人员</label>
-            <select id="libraryUser" aria-label="当前人员"></select>
+          <div class="scope-row" id="libraryDemoIdentity" hidden>
+            <div class="scope-field"><label for="libraryDept">当前部门</label><select id="libraryDept"></select></div>
+            <div class="scope-field"><label for="libraryUser">当前人员</label><select id="libraryUser"></select></div>
             <span class="scope-hint">按部门与个人权限展示文档</span>
           </div>
         </section>
@@ -51,6 +49,49 @@
             <div class="card-grid" id="hotGrid"></div>
           </div>
         </div>
+
+        <section class="wrap library-rights" id="rightsSection" aria-labelledby="rightsTitle" hidden>
+          <button class="library-rights-back" type="button" data-action="close-rights">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            <span id="rightsBackLabel">返回账户菜单</span>
+          </button>
+          <header class="rights-heading">
+            <div>
+              <h1 id="rightsTitle" tabindex="-1">百舸权益</h1>
+              <p id="rightsIdentity"></p>
+            </div>
+            <div class="scope-row" id="rightsDemoIdentity" hidden>
+              <div class="scope-field"><label for="rightsDept">当前部门</label><select id="rightsDept"></select></div>
+              <div class="scope-field"><label for="rightsUser">当前人员</label><select id="rightsUser"></select></div>
+            </div>
+          </header>
+          <div class="rights-sheet">
+            <div class="rights-toolbar">
+              <div class="rights-tabs" id="rightsTabs" role="group" aria-label="权益范围">
+                <button type="button" data-action="rights-tab" data-rights-tab="current" aria-pressed="true">当前权益</button>
+                <button type="button" data-action="rights-tab" data-rights-tab="history" aria-pressed="false">历史记录</button>
+              </div>
+              <form class="rights-filters" id="rightsSearch">
+                <select id="rightsAccess" aria-label="公开方式">
+                  <option value="">公开方式不限</option>
+                  <option value="public">全部公开</option>
+                  <option value="limited">有限公开</option>
+                </select>
+                <div class="rights-search">
+                  <span data-icon="search"></span>
+                  <label class="sr-only" for="rightsKeyword">搜索文档名称</label>
+                  <input id="rightsKeyword" type="search" placeholder="搜索文档名称" autocomplete="off" />
+                  <button type="submit">搜索</button>
+                </div>
+              </form>
+            </div>
+            <div id="rightsContent"></div>
+            <div class="rights-footer" id="rightsFooter">
+              <span id="rightsCount" role="status"></span>
+              <div class="pager" id="rightsPager"></div>
+            </div>
+          </div>
+        </section>
 
         <div class="wrap" id="listSection" hidden>
           <div class="section">
@@ -78,7 +119,7 @@
 
         <div class="viewer" id="viewerView" role="dialog" aria-modal="true" aria-label="文库文档阅读器">
           <div class="viewer-top">
-            <button class="v-back" type="button" data-action="close-viewer"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 4l-8 8 8 8 1.4-1.4L9.8 12l6.6-6.6z"/></svg>返回文库首页</button>
+            <button class="v-back" type="button" data-action="close-viewer"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15 4l-8 8 8 8 1.4-1.4L9.8 12l6.6-6.6z"/></svg><span id="viewerBackLabel">返回文库首页</span></button>
             <button class="v-toggle" type="button" id="vToggle" data-action="toggle-side">收起搜索</button>
             <div class="idea-tabs" id="ideaTabs">
               <div class="idea-tabbar" id="ideaTabbar" role="tablist" aria-label="已打开文档"></div>
@@ -137,13 +178,15 @@
       </div>
     </div>
   </main>
-  <script src="../src/data.js?v=20261113-iam-account"></script>
+  <script src="../src/data.js?v=20261123-account-rights"></script>
+  <script src="../src/iam-menu-catalog.js?v=20261113"></script>
+  <script src="../src/iam-store.js?v=20261116-role-simple"></script>
   <script src="../src/ui.js"></script>
-  <script src="../src/page-bridge.js?v=20261113-iam-account"></script>
+  <script src="../src/page-bridge.js?v=20261123-account-rights"></script>
   <script src="../src/library-category-store.js?v=20261117-types"></script>
 <script src="../src/library-data.js?v=20261026-library"></script>
-  <script src="../src/library-store.js?v=20261117-types"></script>
+  <script src="../src/library-store.js?v=20261123-account-rights"></script>
   <script src="../src/secret-file-list.js?v=20261109-secret-list"></script>
-  <script src="../src/pages/library.js?v=20261117-types"></script>
+  <script src="../src/pages/library.js?v=20261123-rights-source"></script>
 </body>
 </html>

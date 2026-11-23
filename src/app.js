@@ -13,6 +13,7 @@
   const state = { activeId: "home", activeChild: "", expanded: new Set() };
   // Keep each document mounted so its inputs and tool tabs survive menu changes.
   const pages = new Map();
+  let rightsReturnRoute = null;
   const discoverableGroups = new Set(["qa", "frontier"]);
   const sidebarIcons = { qa: "question", intel: "newspaper" };
   const childIcons = new Map([
@@ -102,6 +103,10 @@
       location.href = "./admin.html#settings";
       return;
     }
+    if (route.id === "library" && route.child === "百舸权益" &&
+        (state.activeId !== "library" || state.activeChild !== "百舸权益")) {
+      rightsReturnRoute = { id: state.activeId, child: state.activeChild };
+    }
     if (item.children && !route.child && item.autoChild !== false) route.child = item.children.find((name) => policy.canOpen(item.id, name)) || "";
     for (const [key, page] of pages) {
       if (key !== route.id && !page.element.hidden) {
@@ -164,10 +169,24 @@
       setPage(message.id, message.child, { focusSearch: message.focusSearch === true, question: message.question, knowledgeBaseIds: message.knowledgeBaseIds });
     } else if (message.type === "baige:home-settings-closed" && message.pageId === "home" && state.activeId === "home") {
       document.querySelector("#accountTrigger")?.focus({ preventScroll: true });
+    } else if (message.type === "baige:library-rights-back" && message.pageId === "library" &&
+        state.activeId === "library" && state.activeChild === "百舸权益" && !rolePreview) {
+      const previous = rightsReturnRoute;
+      rightsReturnRoute = null;
+      const fromHash = location.hash;
+      if (previous && policy.canOpen(previous.id, previous.child)) setPage(previous.id, previous.child);
+      else setPage("library");
+      const reopen = () => document.dispatchEvent(new CustomEvent("baige:reopen-library-rights-menu"));
+      if (location.hash === fromHash) reopen();
+      else window.addEventListener("hashchange", reopen, { once: true });
     }
   });
 
   document.addEventListener("baige:home-settings", () => setPage("home-settings"));
+  document.addEventListener("baige:open-library-rights", () => {
+    if (rolePreview || (state.activeId === "library" && state.activeChild === "百舸权益")) return;
+    setPage("library", "百舸权益");
+  });
 
   navRoot.addEventListener("click", (event) => {
     const child = event.target.closest("[data-child]");

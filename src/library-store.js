@@ -6,6 +6,7 @@
   const DEPT_KEY = "baige.library.dept.v1";
   const MANAGE_KEY = "baige.library.manage-dept.v1";
   const USER_KEY = "baige.library.user.v1";
+  const DEFAULT_READER = Object.freeze({ id: "platform-default", name: "系统管理员", dept: "中船综合院" });
   const DEPARTMENTS = ["经济研究中心", "动力研究院", "技术经济中心", "船级社规范所", "国际航运研究中心", "情报研究所"];
   // Four departments run 百舸文库; the other organization departments stay as authorization targets.
   const LIBRARY_MANAGERS = [
@@ -53,13 +54,37 @@
   const AUTHORS = ["张海宁", "李明远", "王振国", "陈晓峰", "刘洋", "E. Roberts", "课题组", "周慕云"];
 
   let cache = null;
+  let accountReaders = null;
+  window.BaigeIamStore?.subscribe?.(() => { accountReaders = null; });
+
+  function approvedReaders() {
+    if (!accountReaders) {
+      accountReaders = (window.BaigeIamStore?.users() || [])
+        .filter((user) => user.status === "normal")
+        .map((user) => ({ id: user.id, name: user.nickname || user.username, dept: user.department || "" }));
+    }
+    return accountReaders;
+  }
+
+  function readerForAccount(accountId) {
+    const reader = accountId == null ? DEFAULT_READER : approvedReaders().find((person) => person.id === accountId);
+    return reader ? { ...reader } : null;
+  }
+
+  function grantPeople() {
+    return [...PEOPLE, DEFAULT_READER, ...approvedReaders()];
+  }
+
+  function authorizationDepartments() {
+    return [...new Set([...DEPARTMENTS, DEFAULT_READER.dept, ...approvedReaders().map((person) => person.dept).filter(Boolean)])];
+  }
 
   // 分类归属调整后，文档的负责部门随之变化，缓存需要重新载入。
   window.addEventListener("baige:library-category", () => { cache = null; });
   // 其他标签页改了归属时，旧页面再次提交也要按最新分工判断。
   window.addEventListener("storage", (event) => {
     const key = window.BaigeLibraryCategoryStore?.KEY;
-    if (key && event.key === key) cache = null;
+    if (event.key === DOC_KEY || (key && event.key === key)) cache = null;
   });
 
   function readStorage(key) {
@@ -83,7 +108,8 @@
     return permissions;
   }
   function normalizeExpiry(value) {
-    return Object.fromEntries(DEPARTMENTS.map((dept) => [dept, value && value[dept] ? String(value[dept]) : null]));
+    const names = new Set([...DEPARTMENTS, ...Object.keys(value || {})]);
+    return Object.fromEntries([...names].map((dept) => [dept, value?.[dept] ? String(value[dept]) : null]));
   }
   function normalizePersonMap(value) {
     return value && typeof value === "object" ? { ...value } : {};
@@ -163,6 +189,7 @@
       publicPerson: accessMode === "limited" ? normalizePersonMap(doc.publicPerson) : {},
       personPermissions: normalizePersonMap(doc.personPermissions),
       personPermissionExpiry: normalizePersonMap(doc.personPermissionExpiry),
+      grantHistory: Array.isArray(doc.grantHistory) ? doc.grantHistory : [],
     };
   }
 
@@ -280,28 +307,82 @@
     return effectiveAccessLevel(doc, dept, personId) > 0;
   }
 
+  function explicitGrant(doc, kind, targetId) {
+    if (!targetId || (kind === "dept" && targetId === doc.ownerDept)) return null;
+    const person = kind === "person";
+    const level = Number((person ? doc.personPermissions : doc.permissions)?.[targetId] || 0);
+    const expiresAt = (person ? doc.personPermissionExpiry : doc.permissionExpiry)?.[targetId] || null;
+    const full = doc.accessMode === "limited"
+      ? level >= 4 && Boolean((person ? doc.publicPerson : doc.publicDept)?.[targetId])
+      : level >= 3 && (person || level >= 4 || expiresAt || doc.explicitDept?.[targetId]);
+    if (!full) return null;
+    return { source: kind, targetId, expiresAt, download: level >= 4 };
+  }
+
+  function documentRights(doc, dept, personId, now = Date.now()) {
+    if (!doc) return { read: null, download: null, received: false, history: [] };
+    const person = peopleForDept(dept).some((item) => item.id === personId) ? personId : "";
+    const grants = [explicitGrant(doc, "dept", dept), explicitGrant(doc, "person", person)]
+      .filter((grant) => grant && (!grant.expiresAt || Date.parse(grant.expiresAt) > now));
+    const longest = (items) => items.reduce((best, item) =>
+      !best || (best.expiresAt && (!item.expiresAt || Date.parse(item.expiresAt) > Date.parse(best.expiresAt))) ? item : best, null);
+    let read = longest(grants);
+    let download = longest(grants.filter((grant) => grant.download));
+    if (dept && dept === doc.ownerDept) {
+      read = download = { source: "owner", expiresAt: null };
+    } else if (dept && doc.accessMode === "public") {
+      const level = Number(doc.permissions?.[dept] ?? 3);
+      const expiresAt = doc.permissionExpiry?.[dept];
+      if (level >= 3 || (level > 0 && expiresAt && Date.parse(expiresAt) <= now)) {
+        read = { source: "public", expiresAt: null };
+      }
+    }
+    const history = (doc.grantHistory || []).filter((record) =>
+      record.source === "dept" ? record.targetId === dept : record.targetId === person);
+    return { read, download, received: grants.length > 0, history };
+  }
+
+  function recordEndedGrant(doc, kind, targetId, nextLevel = 0, nextPublic = false) {
+    const grant = explicitGrant(doc, kind, targetId);
+    if (!grant) return;
+    const now = Date.now();
+    const expired = grant.expiresAt && Date.parse(grant.expiresAt) <= now;
+    const stillReads = doc.accessMode === "limited" ? nextPublic && nextLevel >= 4 : nextLevel >= 3;
+    const read = expired || !stillReads;
+    const download = grant.download && (expired || !stillReads || nextLevel < 4);
+    if (!read && !download) return;
+    doc.grantHistory.unshift({
+      ...grant, read: Boolean(read), download: Boolean(download),
+      status: expired ? "expired" : "revoked",
+      endedAt: expired ? grant.expiresAt : new Date(now).toISOString(),
+    });
+  }
+
   function purgeExpired(save = true) {
     if (!cache) return 0;
     let changed = 0;
     const now = Date.now();
     cache.forEach((doc) => {
-      DEPARTMENTS.forEach((dept) => {
+      Object.keys(doc.permissionExpiry || {}).forEach((dept) => {
         const expiry = doc.permissionExpiry?.[dept];
         if (!expiry || Number(doc.permissions?.[dept] || 0) <= 0) return;
         if (Date.parse(expiry) <= now) {
+          recordEndedGrant(doc, "dept", dept);
           delete doc.permissions[dept];
           delete doc.permissionExpiry[dept];
+          if (doc.explicitDept) delete doc.explicitDept[dept];
           if (doc.publicDept) delete doc.publicDept[dept];
           changed += 1;
         }
       });
-      PEOPLE.forEach((person) => {
-        const expiry = doc.personPermissionExpiry?.[person.id];
-        if (!expiry || Number(doc.personPermissions?.[person.id] || 0) <= 0) return;
+      Object.keys(doc.personPermissionExpiry || {}).forEach((personId) => {
+        const expiry = doc.personPermissionExpiry[personId];
+        if (!expiry || Number(doc.personPermissions?.[personId] || 0) <= 0) return;
         if (Date.parse(expiry) <= now) {
-          delete doc.personPermissions[person.id];
-          delete doc.personPermissionExpiry[person.id];
-          if (doc.publicPerson) delete doc.publicPerson[person.id];
+          recordEndedGrant(doc, "person", personId);
+          delete doc.personPermissions[personId];
+          delete doc.personPermissionExpiry[personId];
+          if (doc.publicPerson) delete doc.publicPerson[personId];
           changed += 1;
         }
       });
@@ -381,7 +462,7 @@
     }
   }
   function peopleForDept(dept) {
-    return PEOPLE.filter((person) => person.dept === dept);
+    return grantPeople().filter((person) => person.dept === dept).map((person) => ({ ...person }));
   }
   function managerTypes(dept) {
     return allTypes().filter((category) => ownerFor(category) === dept);
@@ -471,9 +552,10 @@
     let count = 0;
     loadDocs().forEach((doc) => {
       if (!set.has(Number(doc.id)) || dept === doc.ownerDept) return;
-      doc.explicitDept = { ...(doc.explicitDept || {}), [dept]: true };
       const max = doc.accessMode === "limited" ? 3 : 4;
       const value = Math.max(0, Math.min(max, Number(level) || 0));
+      recordEndedGrant(doc, "dept", dept, value);
+      doc.explicitDept = { ...(doc.explicitDept || {}), [dept]: true };
       const expiry = value > 0 && expiresAt && !Number.isNaN(Date.parse(expiresAt)) ? new Date(expiresAt).toISOString() : null;
       doc.permissions = { ...normalizePermissions(doc.permissions, doc.ownerDept, doc.accessMode), [dept]: value };
       doc.permissionExpiry = { ...normalizeExpiry(doc.permissionExpiry), [dept]: expiry };
@@ -486,7 +568,7 @@
 
   function setPersonPermissions(ids, personId, level, expiresAt = null) {
     const set = new Set((ids || []).map(Number));
-    const person = PEOPLE.find((item) => item.id === personId);
+    const person = grantPeople().find((item) => item.id === personId);
     const docs = loadDocs().filter((doc) => set.has(Number(doc.id)));
     const requested = Number(level) || 0;
     if (person && requested > 0 && docs.some((doc) => requested <= effectiveLevel(doc, person.dept))) {
@@ -498,6 +580,7 @@
     docs.forEach((doc) => {
       const max = doc.accessMode === "limited" ? 3 : 4;
       const value = Math.max(0, Math.min(max, requested));
+      recordEndedGrant(doc, "person", personId, value);
       const expiry = value > 0 && expiresAt && !Number.isNaN(Date.parse(expiresAt)) ? new Date(expiresAt).toISOString() : null;
       doc.personPermissions = { ...normalizePersonMap(doc.personPermissions), [personId]: value };
       doc.personPermissionExpiry = { ...normalizePersonMap(doc.personPermissionExpiry), [personId]: expiry };
@@ -516,7 +599,8 @@
       : null;
     const docs = loadDocs().filter((doc) => set.has(Number(doc.id)));
     if (kind === "person") {
-      const person = PEOPLE.find((item) => item.id === targetId);
+      const person = grantPeople().find((item) => item.id === targetId);
+      if (!person) throw new Error("该人员已停用或不存在，请重新选择。");
       if (person && !publicMode && requested > 0) {
         if (requested === 4 && docs.some((doc) => doc.accessMode === "limited")) {
           throw new Error('有限公开文档的个人下载只能通过全部公开');
@@ -527,6 +611,7 @@
       }
       docs.forEach((doc) => {
         const value = publicMode ? 4 : Math.max(0, Math.min(doc.accessMode === "limited" ? 3 : 4, requested));
+        recordEndedGrant(doc, "person", targetId, value, publicMode);
         doc.personPermissions = { ...normalizePersonMap(doc.personPermissions), [targetId]: value };
         doc.personPermissionExpiry = { ...normalizePersonMap(doc.personPermissionExpiry), [targetId]: value > 0 ? expiry : null };
         doc.publicPerson = normalizePersonMap(doc.publicPerson);
@@ -537,6 +622,8 @@
       docs.forEach((doc) => {
         if (targetId === doc.ownerDept) return;
         const value = publicMode ? 4 : Math.max(0, Math.min(doc.accessMode === "limited" ? 3 : 4, requested));
+        recordEndedGrant(doc, "dept", targetId, value, publicMode);
+        doc.explicitDept = { ...(doc.explicitDept || {}), [targetId]: true };
         doc.permissions = { ...normalizePermissions(doc.permissions, doc.ownerDept, doc.accessMode), [targetId]: value };
         doc.permissionExpiry = { ...normalizeExpiry(doc.permissionExpiry), [targetId]: value > 0 ? expiry : null };
         doc.publicDept = normalizePersonMap(doc.publicDept);
@@ -554,11 +641,14 @@
     loadDocs().forEach((doc) => {
       if (!set.has(Number(doc.id))) return;
       if (kind === "person") {
+        recordEndedGrant(doc, "person", targetId);
         if (doc.personPermissions) delete doc.personPermissions[targetId];
         if (doc.personPermissionExpiry) delete doc.personPermissionExpiry[targetId];
         if (doc.publicPerson) delete doc.publicPerson[targetId];
       } else {
         if (targetId === doc.ownerDept) return;
+        recordEndedGrant(doc, "dept", targetId);
+        if (doc.explicitDept) delete doc.explicitDept[targetId];
         if (doc.permissions) delete doc.permissions[targetId];
         if (doc.permissionExpiry) delete doc.permissionExpiry[targetId];
         if (doc.publicDept) delete doc.publicDept[targetId];
@@ -593,7 +683,9 @@
     get managers() { return managerList(); },
     ownerFor,
     managerDepts,
-    people: PEOPLE.map((person) => ({ ...person })),
+    get people() { return grantPeople().map((person) => ({ ...person })); },
+    readerForAccount,
+    authorizationDepartments,
     peopleForDept,
     managerForCategory,
     managerTypes,
@@ -619,6 +711,7 @@
     effectiveLevel,
     effectivePersonLevel,
     effectiveAccessLevel,
+    documentRights,
     isTrialAccess,
     isDeptPublicGrant,
     isPersonPublicGrant,

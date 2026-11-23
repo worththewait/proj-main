@@ -4,11 +4,11 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function createStore() {
-  const storage = new Map();
+function createStore(storage = new Map(), accounts = []) {
   const window = {
     addEventListener() {},
     dispatchEvent() {},
+    BaigeIamStore: { users: () => accounts },
   };
   const context = {
     window,
@@ -29,12 +29,82 @@ function createStore() {
   return { store: window.BaigeLibraryStore, storage };
 }
 
+test("document grants follow platform account IDs and departments across reloads", () => {
+  const accounts = [
+    { id: "u-first", nickname: "同名用户", department: "新闻部", status: "normal" },
+    { id: "u-second", nickname: "同名用户", department: "新闻部", status: "normal" },
+    { id: "u-disabled", nickname: "停用用户", department: "新闻部", status: "disabled" },
+  ];
+  const { store, storage } = createStore(new Map(), accounts);
+  const doc = store.loadDocs().find((item) => item.accessMode === "limited");
+  const end = new Date(Date.now() + 7 * 86400000).toISOString();
+  const account = store.readerForAccount("u-first");
+  assert.equal(account.dept, "新闻部");
+  assert.equal(store.readerForAccount("u-disabled"), null);
+  assert.ok(store.authorizationDepartments().includes(account.dept));
+  assert.ok(store.peopleForDept(account.dept).some((person) => person.id === account.id));
+  store.setGrantMode([doc.id], "person", account.id, "public", 4, end);
+  assert.equal(store.documentRights(doc, account.dept, account.id).download.expiresAt, end);
+  assert.equal(store.documentRights(doc, account.dept, "u-second").download, null);
+  assert.equal(store.documentRights(doc, "技术部", account.id).download, null);
+  store.setGrantMode([doc.id], "dept", account.dept, "public", 4, end);
+  const fresh = createStore(storage, accounts).store;
+  assert.equal(fresh.documentRights(fresh.getDoc(doc.id), account.dept, "u-second").download.expiresAt, end);
+  fresh.clearPermissions([doc.id], "dept", account.dept);
+  assert.equal(fresh.documentRights(fresh.getDoc(doc.id), account.dept, "u-second").download, null);
+  assert.equal(fresh.documentRights(fresh.getDoc(doc.id), account.dept, "u-second").history[0].status, "revoked");
+});
+
+test("received rights keep public reading separate from a timed personal download", () => {
+  const { store } = createStore();
+  const dept = "动力研究院";
+  const user = "power-1";
+  const doc = store.loadDocs().find((item) => item.accessMode === "public" && item.ownerDept !== dept);
+  const until = new Date(Date.now() + 86400000).toISOString();
+  assert.equal(store.documentRights(doc, dept, user).received, false);
+  store.setGrantMode([doc.id], "person", user, "limited", 4, until);
+  const rights = store.documentRights(doc, dept, user);
+  assert.equal(rights.read.source, "public");
+  assert.equal(rights.read.expiresAt, null);
+  assert.equal(rights.download.source, "person");
+  assert.equal(rights.download.expiresAt, until);
+  assert.equal(rights.received, true);
+  assert.equal(store.documentRights(doc, dept, "power-2").download, null);
+});
+
+test("limited grants inherit the longest live term and retain scoped expiration and withdrawal history", () => {
+  const { store, storage } = createStore();
+  const dept = "动力研究院";
+  const user = "power-1";
+  const doc = store.loadDocs().find((item) => item.accessMode === "limited" && item.ownerDept !== dept);
+  const later = new Date(Date.now() + 2 * 86400000).toISOString();
+  const earlier = new Date(Date.now() + 86400000).toISOString();
+  store.setGrantMode([doc.id], "dept", dept, "public", 4, later);
+  store.setGrantMode([doc.id], "person", user, "public", 4, earlier);
+  assert.equal(store.documentRights(doc, dept, user).read.expiresAt, later);
+  assert.equal(store.documentRights(doc, dept, user).download.source, "dept");
+  store.clearPermissions([doc.id], "dept", dept);
+  assert.equal(store.documentRights(doc, dept, user).download.expiresAt, earlier);
+  assert.equal(store.documentRights(doc, dept, "power-2").read, null);
+  assert.equal(store.documentRights(doc, dept, user).history[0].status, "revoked");
+  const expired = new Date(Date.now() - 86400000).toISOString();
+  store.updateDoc(doc.id, { personPermissionExpiry: { [user]: expired } });
+  store.purgeExpired();
+  const rights = store.documentRights(doc, dept, user);
+  assert.equal(rights.download, null);
+  assert.ok(rights.history.some((record) => record.status === "expired" && record.endedAt === expired));
+  assert.equal(store.documentRights(doc, dept, "power-2").history.length, 1);
+  assert.equal(store.documentRights(doc, "国际航运研究中心", "intl-1").history.length, 0);
+  const reloaded = createStore(storage).store;
+  assert.equal(reloaded.documentRights(reloaded.getDoc(doc.id), dept, user).history.length, 2);
+});
+
 test("library store merges home, permission and file seed data", () => {
   const { store } = createStore();
   const docs = Array.from(store.loadDocs());
   assert.equal(docs.length, 67);
   assert.equal(store.departments.length, 6);
-  assert.equal(store.people.length, 18);
+  assert.equal(store.people.length, 19);
   assert.equal(store.peopleForDept("经济研究中心").length, 3);
   assert.equal(store.categories.length, 8);
   assert.equal(new Set(docs.map((doc) => doc.title)).size, 67);

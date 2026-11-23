@@ -46,12 +46,13 @@
     admin: '<rect x="3" y="3" width="18" height="13" rx="2"/><path d="M8 21h8 M12 16v5 M7 12V9 M12 12V6 M17 12V8"/>',
     quick: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
     shield: '<path d="M12 3 20 6v6c0 5-3.4 8.3-8 9-4.6-.7-8-4-8-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    rights: '<path d="M7 3h10a2 2 0 0 1 2 2v16l-7-4-7 4V5a2 2 0 0 1 2-2Z M9 10l2 2 4-4"/>',
     logout: '<path d="M10 3H4v18h6 M9 12h12 M16 7l5 5-5 5"/>',
   };
   const accountIcon = (name) => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
   const avatar = '<span class="account-avatar" aria-hidden="true"><img src="./assets/baige-logo.svg" width="28" height="30" alt="" /></span>';
   const items = [
-    ["profile", "person", "个人中心"], ["permission", "shield", "权限申请"],
+    ["profile", "person", "个人中心"], ["library-rights", "rights", "百舸权益"], ["permission", "shield", "权限申请"],
     ["about", "info", "关于我们"], ["quick", "quick", "快捷入口设置"],
     ["admin", "admin", "后台系统"], ["logout", "logout", "退出登录"],
   ].filter(([id]) => !accountScoped || !["permission", "quick", "admin"].includes(id));
@@ -63,7 +64,9 @@
   const trigger = root.querySelector("#accountTrigger");
   const popover = root.querySelector("#accountPopover");
   const menu = root.querySelector("#accountMenu");
-  const menuItems = [...menu.querySelectorAll('[role="menuitem"]')];
+  const allMenuItems = [...menu.querySelectorAll('[role="menuitem"]')];
+  const rightsItem = menu.querySelector('[data-account-action="library-rights"]');
+  let menuItems = allMenuItems;
   const supportTrigger = document.querySelector("#supportTrigger");
   const notificationTrigger = document.querySelector("#notificationTrigger");
   if (supportTrigger) supportTrigger.innerHTML = accountIcon("support");
@@ -91,17 +94,20 @@
   function closeMenu(restoreFocus = false) {
     popover.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
-    menuItems.forEach((item) => { item.tabIndex = -1; });
+    allMenuItems.forEach((item) => { item.tabIndex = -1; });
     if (restoreFocus) trigger.focus({ preventScroll: true });
   }
   function focusItem(index) {
     menuItems.forEach((item, i) => { item.tabIndex = i === index ? 0 : -1; });
     menuItems[index].focus();
   }
-  function openMenu(last = false) {
+  function openMenu(last = false, preferred = null) {
+    rightsItem.hidden = !policy?.canOpen("library", "百舸权益");
+    menuItems = allMenuItems.filter((item) => !item.hidden);
     popover.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
-    focusItem(last ? menuItems.length - 1 : 0);
+    const index = menuItems.indexOf(preferred);
+    focusItem(index >= 0 ? index : last ? menuItems.length - 1 : 0);
   }
   trigger.addEventListener("click", () => {
     if (popover.hidden) openMenu();
@@ -204,6 +210,10 @@
       window.BaigePermissionCenter?.open();
       return;
     }
+    if (action === "library-rights") {
+      if (policy?.canOpen("library", "百舸权益")) document.dispatchEvent(new CustomEvent("baige:open-library-rights"));
+      return;
+    }
     if (action === "quick") {
       window.BaigeAiBall?.openSettings();
       return;
@@ -236,6 +246,7 @@
   });
   supportTrigger?.addEventListener("click", () => openDialog("support", supportTrigger));
   notificationTrigger?.addEventListener("click", () => openDialog("notifications", notificationTrigger));
+  document.addEventListener("baige:reopen-library-rights-menu", () => openMenu(false, rightsItem));
   dialog.addEventListener("click", (event) => {
     const notice = event.target.closest("[data-notice-id]");
     if (notice) {

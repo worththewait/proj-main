@@ -98,6 +98,11 @@
   window.BaigeUI.hydrate();
   window.BaigePage = Object.freeze({
     pageId, navigate,
+    backFromLibraryRights() {
+      if (!embedded || pageId !== "library" || typeof policy?.previewUserId === "string") return false;
+      window.parent.postMessage({ type: "baige:library-rights-back", pageId }, "*");
+      return true;
+    },
     onHomeSettings(callback) { homeSettings = callback; },
     homeSettingsClosed() {
       if (!embedded || pageId !== "home") return false;

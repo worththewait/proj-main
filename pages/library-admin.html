@@ -1216,7 +1216,11 @@
 
 <script src="../src/library-category-store.js?v=20261117-types"></script>
 <script src="../src/library-data.js?v=20261026-library"></script>
-<script src="../src/library-store.js?v=20261117-types"></script>
+<script src="../src/data.js?v=20261123-account-rights"></script>
+<script src="../src/iam-menu-catalog.js?v=20261113"></script>
+<script src="../src/iam-store.js?v=20261116-role-simple"></script>
+<script src="../src/library-store.js?v=20261123-account-rights"></script>
+<script src="../src/ui.js"></script>
 <script>
 /* ══════════════════════════════════════
    DATA — 三类知识库各自的数据
@@ -2668,21 +2672,30 @@ renderReviewAdmin();
 openSubPanel('kb');
 
 /* ═══ 百舸文库权限设置（迁移自 百舸文库-权限设置-v2） ═══ */
-const DEPTS = BaigeLibraryStore.departments;
 function renderDepts(){
-  const visibleDepts = DEPTS.filter(d => d !== adminDept);
+  const escape = window.BaigeUI.escapeHtml;
+  const visibleDepts = BaigeLibraryStore.authorizationDepartments().filter(d => d !== adminDept);
   document.getElementById('deptList').innerHTML = visibleDepts.map(d=>{
     const people = BaigeLibraryStore.peopleForDept(d);
-    return `<div class="dept-node collapsed" data-dept="${d}">
-      <div class="dept-lv" data-dept="${d}" onclick="selectDept('${d}', this)">
-        <button class="dept-toggle" type="button" aria-expanded="false" aria-label="展开${d}人员" onclick="event.stopPropagation(); toggleDeptPeople('${d}')">▸</button>
-        <svg class="ic" viewBox="0 0 24 24"><path d="M3 21h18V5h-7l-2-2H3v18z"/></svg><span class="dept-label">${d}</span><span class="dept-people-count">${people.length} 人</span>
+    return `<div class="dept-node collapsed" data-dept="${escape(d)}">
+      <div class="dept-lv" data-dept="${escape(d)}">
+        <button class="dept-toggle" type="button" aria-expanded="false" aria-label="展开${escape(d)}人员">▸</button>
+        <svg class="ic" viewBox="0 0 24 24"><path d="M3 21h18V5h-7l-2-2H3v18z"/></svg><span class="dept-label">${escape(d)}</span><span class="dept-people-count">${people.length} 人</span>
       </div>
-      <div class="dept-people">${people.map(p=>`<div class="person-lv" data-person="${p.id}" onclick="selectPerson('${p.id}','${d}',this)"><svg class="ic" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"/></svg><span>${p.name}</span></div>`).join('')}</div>
+      <div class="dept-people">${people.map(p=>`<div class="person-lv" data-person="${escape(p.id)}"><svg class="ic" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zm0 2c-3.3 0-8 1.7-8 5v1h16v-1c0-3.3-4.7-5-8-5z"/></svg><span>${escape(p.name)}</span></div>`).join('')}</div>
     </div>`;
   }).join('');
   document.getElementById('deptCount').textContent = visibleDepts.length;
 }
+document.getElementById('deptList').addEventListener('click', event => {
+  const node = event.target.closest('.dept-node');
+  if (!node) return;
+  const dept = node.dataset.dept;
+  const person = event.target.closest('.person-lv');
+  if (event.target.closest('.dept-toggle')) toggleDeptPeople(dept);
+  else if (person) selectPerson(person.dataset.person, dept, person);
+  else if (event.target.closest('.dept-lv')) selectDept(dept, node.querySelector('.dept-lv'));
+});
 function filterDepts(v){
   const q=v.trim().toLowerCase();
   document.querySelectorAll('#deptList .dept-node').forEach(node=>{
@@ -2725,13 +2738,13 @@ function updateDeptToggle(node, expanded){
   if(toggle) toggle.setAttribute('aria-expanded', String(expanded));
 }
 function expandDept(name){
-  const node = document.querySelector(`#deptList .dept-node[data-dept="${name}"]`);
+  const node = [...document.querySelectorAll('#deptList .dept-node')].find(item => item.dataset.dept === name);
   if(!node) return;
   node.classList.remove('collapsed');
   updateDeptToggle(node, true);
 }
 function toggleDeptPeople(name){
-  const node = document.querySelector(`#deptList .dept-node[data-dept="${name}"]`);
+  const node = [...document.querySelectorAll('#deptList .dept-node')].find(item => item.dataset.dept === name);
   if(!node) return;
   const collapsed = node.classList.toggle('collapsed');
   updateDeptToggle(node, !collapsed);
@@ -2960,7 +2973,7 @@ function openRevoke(count){
   const personNote = isPerson
     ? '个人权限以部门权限为基础，只能高于部门权限；低于或等于部门基础权限的级别不可选。'
     : '可多选，勾选高级别自动包含低级别。';
-  document.getElementById('revokeDesc').innerHTML = '请选择要赋予 <b>'+targetName+'</b> 对所选 <b>'+count+'</b> 篇文档的权限。'+personNote;
+  document.getElementById('revokeDesc').innerHTML = '请选择要赋予 <b>'+window.BaigeUI.escapeHtml(targetName)+'</b> 对所选 <b>'+count+'</b> 篇文档的权限。'+personNote;
   const noneLabel = document.getElementById('revokeNoneLabel');
   if(noneLabel) noneLabel.textContent = isPerson ? '不额外授权（沿用部门权限）' : '不授权（收回该部门全部权限）';
   const noneOption = document.querySelector('#revokeMask .level-none');
@@ -3105,7 +3118,17 @@ function confirmRevoke(){
   const kind = isPerson ? 'person' : 'dept';
   const targetId = isPerson ? targetPerson : curDept;
   const level = revokeGrantMode === 'public' ? 4 : selectedLevel;
-  const count = BaigeLibraryStore.setGrantMode(ids, kind, targetId, revokeGrantMode, level, expiresAt);
+  if (isPerson && !BaigeLibraryStore.peopleForDept(curDept).some(person => person.id === targetId)) {
+    showToast('该人员的账号状态或部门已变更，请重新选择。', 'warning');
+    return;
+  }
+  let count;
+  try {
+    count = BaigeLibraryStore.setGrantMode(ids, kind, targetId, revokeGrantMode, level, expiresAt);
+  } catch (error) {
+    showToast(error.message, 'warning');
+    return;
+  }
   selected.clear(); closeRevoke(); reloadDocsFromStore(); render();
   const expiryText = expiresAt ? '，授权至 ' + new Date(expiresAt).toLocaleDateString('zh-CN') : '';
   if(revokeGrantMode === 'public'){
@@ -3164,8 +3187,6 @@ setInterval(() => {
   }
 }, 30000);
 </script>
-<script src="../src/data.js"></script>
-<script src="../src/ui.js"></script>
 <script src="../src/page-bridge.js"></script>
 <script>
 (() => {
