@@ -48,6 +48,8 @@
 - [流程图](modules/flowchart.md) — 从步骤或描述生成、编辑、导出；独立于思维导图。
 - [文献伴读](modules/literature.md) — 文件核查列表、下载、阅读与伴读面板。
 - [统一涉密文件列表](modules/file-audit.md) — 共享表格、状态、详情、查看/下载门禁；百舸文库后台的例外。
+- [行业知识库](modules/knowledge-industry.md) — `knowledge-industry`、卡片列表、搜索与全部/我创建的、新建/重命名/删除、分页。
+- [部门知识库](modules/knowledge-department.md) — `knowledge-department`、按部门分组、部门筛选、全部收起、问答权限、新建/重命名/删除。
 - [数据摆渡](modules/data-transfer.md) — `transfer`、介质数据包、内外网环境、导入导出与历史。
 
 ### 账户与权限

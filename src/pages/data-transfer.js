@@ -136,15 +136,12 @@
         const applied = demo.applyImport(rows);
         task.files = files;
         task.grantsRestored = applied.grants;
-        task.unmatchedPeople = rows.filter((row) => row.targetName)
-          .flatMap((row) => row.missing.map((person) => ({ ...person, source: sourceName(row.item) })));
-        task.missingGrants = task.unmatchedPeople.length;
         task.restoredPeople = rows.flatMap((row) => row.grantsAdded.map((person) => ({
           ...person, source: sourceName(row.item), scope: "整库授权，含内网已有文档",
+          targetKey: row.targetId, targetName: row.targetName, owner: row.item.owner,
         })));
         const failed = files.filter((file) => file.state === "failed").length;
-        task.state = failed === files.length && !applied.grants ? "failed"
-          : failed || task.missingGrants ? "partial" : "complete";
+        task.state = failed === files.length && !applied.grants ? "failed" : failed ? "partial" : "complete";
       } else {
         if (new Blob([task.inputText]).size > packageSizeLimit) throw new Error("摆渡包超过 5 MB，请减少文档后重新提交。");
         task.package = bundle;

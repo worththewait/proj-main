@@ -22,6 +22,11 @@
     personal: "个人知识库",
     library: "百舸文库"
   };
+  const kindOrder = Object.keys(sourceKindLabels);
+  const kindRank = (kind) => {
+    const index = kindOrder.indexOf(kind);
+    return index === -1 ? kindOrder.length : index;
+  };
   const dateFormatter = new Intl.DateTimeFormat("zh-CN", {
     year: "numeric", month: "2-digit", day: "2-digit",
     hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"
@@ -82,41 +87,96 @@
     if (record.error && !record.files.length) return `<span class="transfer-history-error">${escapeHtml(record.error)}</span>`;
     const { success, skipped, failed, queued } = fileCounts(record.files);
     const successLabel = record.kind === "export" ? "已打包" : "成功";
-    return `<span class="transfer-history-outcome">${record.error ? escapeHtml(record.error) + " · " : ""}${successLabel} ${success} · 跳过 ${skipped} · 失败 ${failed}${queued ? ` · 未处理 ${queued}` : ""}${record.missingGrants ? ` · ${record.missingGrants} 条授权未恢复` : ""}</span>`;
+    return `<span class="transfer-history-outcome">${record.error ? escapeHtml(record.error) + " · " : ""}${successLabel} ${success} · 跳过 ${skipped} · 失败 ${failed}${queued ? ` · 未处理 ${queued}` : ""}</span>`;
   }
 
-  function renderFile(file, kind) {
-    const [label, tone] = fileStates[file.state] || fileStates.queued;
-    return `<tr>
-      <td data-label="文件名称"><strong>${escapeHtml(file.name)}</strong>${file.kind === "library" && file.accessMode ? `<small>初始权限：${file.accessMode === "public" ? "全部公开" : "有限公开"}</small>` : ""}</td>
-      ${kind === "import" ? `<td data-label="来源">${escapeHtml(file.source || [file.sourceOwner, file.sourceName].filter(Boolean).join(" / ") || "—")}</td>` : ""}
-      <td data-label="处理结果">${statusChip(kind === "export" && file.state === "success" ? "已打包" : label, tone)}
-        ${file.reason ? `<small>${escapeHtml(file.reason)}</small>` : ""}</td>
+  function groupSummary(files, kind) {
+    const { success, skipped, failed, queued } = fileCounts(files);
+    return [
+      `${files.length} 份`,
+      success && `${kind === "export" ? "已打包" : "成功"} ${success}`,
+      skipped && `跳过 ${skipped}`,
+      failed && `失败 ${failed}`,
+      queued && `未处理 ${queued}`,
+    ].filter(Boolean).join(" · ");
+  }
+
+  function groupToggleRow({ className, kindGroup = "", ownerGroup = "", toggleId, label, summary, folder = false, colspan }) {
+    return `<tr class="${className}"${kindGroup ? ` data-kind-group="${kindGroup}"` : ""}${ownerGroup ? ` data-owner-group="${ownerGroup}"` : ""}>
+      <th colspan="${colspan}">
+        <button class="transfer-history-group-toggle" type="button" data-group-toggle="${toggleId}" aria-expanded="false">
+          ${icon("chevron")}${folder ? icon("folder") : ""}<span>${escapeHtml(label)}</span><small>${summary}</small>
+        </button>
+      </th>
     </tr>`;
   }
 
-  function renderImportedFiles(files) {
-    const owners = new Map();
+  function renderFile(file, kind, kindGroup = "", ownerGroup = "", destinationGroup = "") {
+    const [label, tone] = fileStates[file.state] || fileStates.queued;
+    return `<tr class="transfer-history-file"${kindGroup ? ` data-kind-group="${kindGroup}"` : ""}${ownerGroup ? ` data-owner-group="${ownerGroup}"` : ""}${destinationGroup ? ` data-dest-group="${destinationGroup}"` : ""}>
+      <td data-label="文件名称"><strong>${escapeHtml(file.name)}</strong>${file.kind === "library" && file.accessMode ? `<small>初始权限：${file.accessMode === "public" ? "全部公开" : "有限公开"}</small>` : ""}</td>
+      <td data-label="处理结果">${statusChip(kind === "export" && file.state === "success" ? "已打包" : label, tone)}
+        ${file.reason ? `<small class="transfer-history-file-reason">${escapeHtml(file.reason)}</small>` : ""}</td>
+    </tr>`;
+  }
+
+  function grantMatchesDestination(person, destination) {
+    if (person.targetKey) return person.targetKey === destination.key;
+    const sourceLibrary = String(person.source || "").split(" / ").at(-1);
+    return Boolean(sourceLibrary) && sourceLibrary === destination.name;
+  }
+
+  function renderImportedFiles(files, grants = {}) {
+    const restoredGrants = Array.isArray(grants.restored) ? grants.restored : [];
+    const kinds = new Map();
     for (const file of files) {
+      const kind = Object.hasOwn(sourceKindLabels, file.kind) ? file.kind : "";
+      if (!kinds.has(kind)) kinds.set(kind, { owners: new Map() });
+      const { owners } = kinds.get(kind);
       const targetName = file.targetName || file.target;
-      const ownerName = [sourceKindLabels[file.kind], file.targetOwner || file.sourceOwner || "归属未记录"].filter(Boolean).join(" / ");
-      const ownerKind = file.kind;
-      const ownerKey = JSON.stringify([ownerKind, file.targetOwnerKey || file.sourceOwnerKey || ownerName]);
+      const ownerName = file.targetOwner || file.sourceOwner || "归属未记录";
+      const ownerKey = JSON.stringify([kind, file.targetOwnerKey || file.sourceOwnerKey || ownerName]);
       if (!owners.has(ownerKey)) owners.set(ownerKey, { name: ownerName, destinations: new Map() });
       const { destinations } = owners.get(ownerKey);
-      const targetKey = file.targetKey || file.sourceKey || targetName || "";
-      if (!destinations.has(targetKey)) destinations.set(targetKey, { name: targetName || file.sourceName, files: [] });
+      // 百舸文库的目标就是管理部门本身，不再按文件拆出同名目标库分组。
+      const targetKey = file.kind === "library" ? "" : (file.targetKey || file.sourceKey || targetName || "");
+      if (!destinations.has(targetKey)) {
+        destinations.set(targetKey, { key: targetKey, name: targetKey ? (targetName || file.sourceName) : "", files: [] });
+      }
       destinations.get(targetKey).files.push(file);
     }
 
-    return [...owners.values()].map(({ name, destinations }) => `
-      <tr class="transfer-history-owner"><th colspan="3">${escapeHtml(name)}</th></tr>
-      ${[...destinations.values()].map((destination) => `
-        ${destination.name ? `<tr class="transfer-history-destination"><th colspan="3">
-          ${icon("folder")}<span>${escapeHtml(destination.name)}</span><small>${destination.files.length} 份</small>
-        </th></tr>` : ""}
-        ${destination.files.map((file) => renderFile(file, "import")).join("")}
-      `).join("")}`).join("");
+    let kindIndex = 0;
+    return [...kinds.entries()].sort(([left], [right]) => kindRank(left) - kindRank(right)).map(([kind, { owners }]) => {
+      const kindId = `kind-${kindIndex++}`;
+      const kindFiles = [...owners.values()].flatMap(({ destinations }) => [...destinations.values()].flatMap(({ files }) => files));
+      let ownerIndex = 0;
+      const ownerRows = [...owners.values()].map(({ name, destinations }) => {
+        const ownerId = `${kindId}-owner-${ownerIndex++}`;
+        const ownerFiles = [...destinations.values()].flatMap(({ files }) => files);
+        const destinationRows = [...destinations.values()].map((destination, index) => {
+          const destinationId = `${ownerId}-destination-${index}`;
+          const restored = restoredGrants.filter((person) => grantMatchesDestination(person, destination));
+          const summary = [
+            groupSummary(destination.files, "import"),
+            restored.length && `授权恢复 ${restored.length} 人`,
+          ].filter(Boolean).join(" · ");
+          return `${destination.name ? groupToggleRow({
+            className: "transfer-history-destination", kindGroup: kindId, ownerGroup: ownerId, toggleId: destinationId,
+            label: destination.name, summary, folder: true, colspan: 2,
+          }) : ""}
+          ${destination.files.map((file) => renderFile(file, "import", kindId, ownerId, destination.name ? destinationId : "")).join("")}`;
+        }).join("");
+        return `${groupToggleRow({
+          className: "transfer-history-owner", kindGroup: kindId, toggleId: ownerId, label: name,
+          summary: groupSummary(ownerFiles, "import"), colspan: 2,
+        })}${destinationRows}`;
+      }).join("");
+      return `${groupToggleRow({
+        className: "transfer-history-kind", toggleId: kindId, label: sourceKindLabels[kind] || "来源未记录",
+        summary: groupSummary(kindFiles, "import"), colspan: 2,
+      })}${ownerRows}`;
+    }).join("");
   }
 
   function exportSource(file) {
@@ -130,40 +190,45 @@
     return { owner, kind, name };
   }
 
-  function summarizeExportFiles(files) {
-    const { success, skipped, failed, queued } = fileCounts(files);
-    return [
-      success && `已打包 ${success} 份`,
-      skipped && `跳过 ${skipped} 份`,
-      failed && `失败 ${failed} 份`,
-      queued && `未处理 ${queued} 份`
-    ].filter(Boolean).join(" · ");
-  }
-
   function renderExportedFiles(files) {
-    const owners = new Map();
+    const kinds = new Map();
     for (const file of files) {
       const { owner, kind, name } = exportSource(file);
+      if (!kinds.has(kind)) kinds.set(kind, { owners: new Map() });
+      const { owners } = kinds.get(kind);
       const ownerKey = JSON.stringify([kind, file.sourceOwnerKey || owner]);
-      if (!owners.has(ownerKey)) owners.set(ownerKey, { owner, kind, libraries: new Map() });
+      if (!owners.has(ownerKey)) owners.set(ownerKey, { owner, libraries: new Map() });
       const { libraries } = owners.get(ownerKey);
       const sourceKey = name ? file.sourceKey || name : "";
       if (!libraries.has(sourceKey)) libraries.set(sourceKey, { name, files: [] });
       libraries.get(sourceKey).files.push(file);
     }
 
-    return [...owners.values()].map(({ owner, kind, libraries }) => {
-      const label = [sourceKindLabels[kind], owner].filter(Boolean).join(" / ");
-      const directFiles = libraries.get("")?.files;
-      return `<tr class="transfer-history-owner"><th colspan="2">
-        <span>${escapeHtml(label)}</span>${directFiles ? `<small>${summarizeExportFiles(directFiles)}</small>` : ""}
-      </th></tr>
-      ${[...libraries.values()].map((library) => `
-        ${library.name ? `<tr class="transfer-history-destination"><th colspan="2">
-          ${icon("folder")}<span>${escapeHtml(library.name)}</span><small>${summarizeExportFiles(library.files)}</small>
-        </th></tr>` : ""}
-        ${library.files.map((file) => renderFile(file, "export")).join("")}
-      `).join("")}`;
+    let kindIndex = 0;
+    return [...kinds.entries()].sort(([left], [right]) => kindRank(left) - kindRank(right)).map(([kind, { owners }]) => {
+      const kindId = `kind-${kindIndex++}`;
+      const kindFiles = [...owners.values()].flatMap(({ libraries }) => [...libraries.values()].flatMap(({ files }) => files));
+      let ownerIndex = 0;
+      const ownerRows = [...owners.values()].map(({ owner, libraries }) => {
+        const ownerId = `${kindId}-owner-${ownerIndex++}`;
+        const ownerFiles = [...libraries.values()].flatMap(({ files }) => files);
+        const libraryRows = [...libraries.values()].map((library, index) => {
+          const libraryId = `${ownerId}-library-${index}`;
+          return `${library.name ? groupToggleRow({
+            className: "transfer-history-destination", kindGroup: kindId, ownerGroup: ownerId, toggleId: libraryId,
+            label: library.name, summary: groupSummary(library.files, "export"), folder: true, colspan: 2,
+          }) : ""}
+          ${library.files.map((file) => renderFile(file, "export", kindId, ownerId, library.name ? libraryId : "")).join("")}`;
+        }).join("");
+        return `${groupToggleRow({
+          className: "transfer-history-owner", kindGroup: kindId, toggleId: ownerId, label: owner || "归属未记录",
+          summary: groupSummary(ownerFiles, "export"), colspan: 2,
+        })}${libraryRows}`;
+      }).join("");
+      return `${groupToggleRow({
+        className: "transfer-history-kind", toggleId: kindId, label: sourceKindLabels[kind] || "来源未记录",
+        summary: groupSummary(kindFiles, "export"), colspan: 2,
+      })}${ownerRows}`;
     }).join("");
   }
 
@@ -215,11 +280,14 @@
         <div id="transferHistoryMeta"></div>
         <div class="transfer-history-detail-heading">
           <h3 id="transferHistoryFilesTitle">文件清单</h3>
-          <select class="iam-input" id="transferHistoryFileState" aria-label="筛选文件处理结果"></select>
+          <div class="transfer-history-file-actions">
+            <select class="iam-input" id="transferHistoryFileState" aria-label="筛选文件处理结果"></select>
+            <button class="transfer-history-link" type="button" id="transferHistoryExpandAll">全部展开</button>
+          </div>
         </div>
         <div class="transfer-history-table-wrap">
           <table class="transfer-history-table transfer-history-file-table" id="transferHistoryFileTable" role="table">
-            <thead><tr><th scope="col">文件名称</th><th scope="col" id="transferHistorySourceHead">来源</th><th scope="col">处理结果</th></tr></thead>
+            <thead><tr><th scope="col">文件名称</th><th scope="col">处理结果</th></tr></thead>
             <tbody id="transferHistoryFileRows"></tbody>
           </table>
         </div>
@@ -240,32 +308,58 @@
     const rows = get("transferHistoryRows");
     const detail = get("transferHistoryDialog");
     const fileFilter = get("transferHistoryFileState");
+    const expandAll = get("transferHistoryExpandAll");
     const manifest = get("transferHistoryManifest");
     const download = get("transferHistoryDownload");
+    const expandedGroups = new Set();
     let openId = null;
 
     function records() {
       return [...recordsById.values()].filter((record) => !kind || record.kind === kind).sort((left, right) => new Date(right.startedAt) - new Date(left.startedAt));
     }
 
-    function renderFileRows(record) {
+    function groupToggleIds() {
+      return [...get("transferHistoryFileRows").querySelectorAll("[data-group-toggle]")]
+        .map((button) => button.dataset.groupToggle);
+    }
+
+    function applyGroupVisibility() {
+      for (const row of get("transferHistoryFileRows").querySelectorAll("tr[data-kind-group]")) {
+        const kindOpen = expandedGroups.has(row.dataset.kindGroup);
+        const ownerOpen = !row.dataset.ownerGroup || expandedGroups.has(row.dataset.ownerGroup);
+        const destinationOpen = !row.dataset.destGroup || expandedGroups.has(row.dataset.destGroup);
+        row.hidden = !(kindOpen && ownerOpen && destinationOpen);
+      }
+      for (const button of get("transferHistoryFileRows").querySelectorAll("[data-group-toggle]")) {
+        button.setAttribute("aria-expanded", String(expandedGroups.has(button.dataset.groupToggle)));
+      }
+    }
+
+    function syncExpandAll() {
+      const ids = groupToggleIds();
+      expandAll.hidden = ids.length === 0;
+      expandAll.textContent = ids.length && ids.every((id) => expandedGroups.has(id)) ? "全部收起" : "全部展开";
+    }
+
+    function renderFileRows(record, { expandGroups = false } = {}) {
       const filter = fileFilter.value;
       const files = record.files.filter((file) => !filter || filter === file.state);
       const body = get("transferHistoryFileRows");
       const isExport = record.kind === "export";
-      body.innerHTML = files.length ? (isExport ? renderExportedFiles(files) : renderImportedFiles(files))
-        : `<tr><td colspan="${isExport ? 2 : 3}" class="transfer-history-empty">没有符合条件的文件。</td></tr>`;
+      body.innerHTML = files.length ? (isExport ? renderExportedFiles(files) : renderImportedFiles(files, {
+        restored: record.restoredPeople || [],
+      }))
+        : `<tr><td colspan="2" class="transfer-history-empty">没有符合条件的文件。</td></tr>`;
+      if (expandGroups) for (const id of groupToggleIds()) expandedGroups.add(id);
+      applyGroupVisibility();
+      syncExpandAll();
     }
 
     function renderDetail(record) {
       const counts = fileCounts(record.files);
-      const unmatchedPeople = Array.isArray(record.unmatchedPeople) ? record.unmatchedPeople : [];
       const newLibraries = Array.isArray(record.newLibrariesDetails) ? record.newLibrariesDetails : [];
-      const summary = record.kind === "import"
-        ? [
-          record.newLibraries ? `新建库 ${Number(record.newLibraries)} 个` : "",
-          record.grantsRestored ? `恢复授权 ${Number(record.grantsRestored)} 条` : ""
-        ].filter(Boolean).join(" · ")
+      const summary = record.kind === "import" && record.newLibraries
+        ? `新建库 ${Number(record.newLibraries)} 个`
         : "";
       get("transferHistoryMeta").innerHTML = `<div class="transfer-history-detail-title">
         ${icon("file")} <strong>${escapeHtml(record.name)}</strong> ${renderStatus(record)}
@@ -286,25 +380,16 @@
       ${newLibraries.length ? `<details class="transfer-history-new-libraries">
         <summary>新建知识库（${newLibraries.length} 个）</summary>
         <ul>${newLibraries.map((library) => `<li>${escapeHtml([library.owner, library.name].filter(Boolean).join(" / "))}</li>`).join("")}</ul>
-      </details>` : ""}
-      ${record.restoredPeople?.length ? `<details class="transfer-history-unmatched" ${record.restoredPeople.length <= 3 ? "open" : ""}>
-        <summary>已恢复的人员授权（${record.restoredPeople.length} 条）</summary><ul>${record.restoredPeople.map((person) => `<li>${escapeHtml(person.name)} · ${escapeHtml(person.department)}
-          <small>${escapeHtml(person.source)} · ${escapeHtml(person.scope)}</small></li>`).join("")}</ul></details>` : ""}
-      ${unmatchedPeople.length ? `<details class="transfer-history-unmatched" ${unmatchedPeople.length <= 3 ? "open" : ""}>
-        <summary>未匹配的授权人员（${unmatchedPeople.length} 条） · 本次未恢复</summary>
-        <ul>${unmatchedPeople.map((person) => `<li><strong>${escapeHtml(person.name)}</strong>
-          <span>外网部门 ${escapeHtml(person.department || "—")}</span>
-          <span>来源知识库 ${escapeHtml(person.source || "—")}</span></li>`).join("")}</ul>
       </details>` : ""}`;
       const filter = fileFilter.value;
-      fileFilter.innerHTML = `<option value="">全部文件（${record.files.length}）</option>${Object.entries(fileStates).map(([value, [label]]) => (
-        `<option value="${value}">${record.kind === "export" && value === "success" ? "已打包" : label}（${counts[value]}）</option>`
-      )).join("")}`;
+      fileFilter.innerHTML = `<option value="">全部文件（${record.files.length}）</option>${Object.entries(fileStates)
+        .filter(([value]) => value !== "queued")
+        .map(([value, [label]]) => (
+          `<option value="${value}">${record.kind === "export" && value === "success" ? "已打包" : label}（${counts[value]}）</option>`
+        )).join("")}`;
       fileFilter.value = filter;
       const isExport = record.kind === "export";
       get("transferHistoryFilesTitle").textContent = isExport ? "按来源查看导出文件" : "按内网去向查看文件";
-      get("transferHistorySourceHead").hidden = isExport;
-      get("transferHistoryFileTable").classList.toggle("is-export", isExport);
       manifest.hidden = !isExport || !record.files.length || typeof onManifest !== "function";
       download.hidden = record.kind !== "export" || !record.package || typeof onDownload !== "function";
       renderFileRows(record);
@@ -391,18 +476,33 @@
       const record = recordsById.get(button.dataset.historyDetail);
       if (!record) return;
       openId = String(record.id);
+      expandedGroups.clear();
       fileFilter.value = "";
       renderDetail(record);
-      if (record.kind === "import" && record.state !== "running" && record.files.some((file) => file.state === "success")) {
-        fileFilter.value = "success";
-        renderFileRows(record);
-      }
       detail.showModal();
       get("transferHistoryClose").focus();
     });
     fileFilter.addEventListener("change", () => {
       const record = recordsById.get(openId);
-      if (record) renderFileRows(record);
+      if (record) renderFileRows(record, { expandGroups: true });
+    });
+    expandAll.addEventListener("click", () => {
+      const ids = groupToggleIds();
+      const allOpen = ids.length > 0 && ids.every((id) => expandedGroups.has(id));
+      for (const id of ids) {
+        if (allOpen) expandedGroups.delete(id);
+        else expandedGroups.add(id);
+      }
+      applyGroupVisibility();
+      syncExpandAll();
+    });
+    get("transferHistoryFileRows").addEventListener("click", (event) => {
+      const button = event.target.closest("[data-group-toggle]");
+      if (!button) return;
+      const id = button.dataset.groupToggle;
+      if (!expandedGroups.delete(id)) expandedGroups.add(id);
+      applyGroupVisibility();
+      syncExpandAll();
     });
     download.addEventListener("click", () => {
       const record = recordsById.get(openId);
