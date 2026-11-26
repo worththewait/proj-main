@@ -53,7 +53,8 @@ test("personal permissions are additive to the department baseline", () => {
   assert.match(html, /个人未加授/);
   assert.match(html, /revokeMinLevel/);
   assert.match(html, /不额外授权（沿用部门权限）/);
-  assert.match(html, /个人权限必须高于部门基础权限/);
+  assert.match(html, /个人授权不能低于部门基础权限/);
+  assert.match(html, /权限相同时可单独设置到期时间/);
 });
 
 test("library upload wizard only offers manager types and auto-selects a single type", () => {
@@ -93,7 +94,7 @@ test("library admin page keeps the full file and permission views behind the pla
   assert.match(html, /peopleForDept/);
   assert.match(html, /selectPerson/);
   assert.match(html, /setGrantMode/);
-  assert.match(html, /effectivePersonLevel/);
+  assert.match(html, /BaigeLibraryStore\.permissionSummary/);
   assert.match(html, /dept-node collapsed/);
   assert.match(html, /toggleDeptPeople/);
   assert.match(html, /部门整体/);
@@ -134,11 +135,29 @@ test("limited and all-public permissions use different level ranges", () => {
   assert.match(html, /function revokeMaxLevel\(\)\{/);
   assert.match(html, /return revokeAllLimited\(\) \? 3 : 4;/);
   assert.match(html, /function revokeAllLimited\(\)/);
-  assert.match(html, /有限公开文档中为试读状态，只能看前 2 页/);
+  assert.match(html, /有限公开文档可试读前 2 页/);
   assert.match(html, /const isTrial = BaigeLibraryStore\.isTrialAccess/);
   assert.match(html, /全部公开 · 可下载/);
   assert.match(html, /grantModeBox\.hidden = !allLimited/);
   assert.match(html, /BaigeLibraryStore\.clearPermissions/);
+});
+
+test("authorization options pair visibility and search and allow same-level renewal", () => {
+  const html = read("pages/library-admin.html");
+  const source = html.slice(html.indexOf("const LV_NAME ="), html.indexOf("function setSource(s)")) +
+    (html.match(/^const PERM_NAMES = .*$/m)?.[0] || "") + "\n" +
+    html.slice(html.indexOf("const LV_ICON ="), html.indexOf("function updateRevokeConfirm()"));
+  const elements = { levelList: {} };
+  const context = {
+    targetType: "person", selectedLevel: 4, revokeMinLevel: 4,
+    targetDocsForRevoke: () => [{ accessMode: "public" }],
+    document: { getElementById: (id) => elements[id], querySelector: () => null },
+    renderRevokeExpiry() {}, updateRevokeConfirm() {},
+  };
+  vm.runInNewContext(source + "\nrenderLevels();", context);
+  assert.match(elements.levelList.innerHTML, /data-lv="2"[\s\S]*?可见与可搜索/);
+  assert.doesNotMatch(elements.levelList.innerHTML, /data-lv="1"/);
+  assert.match(elements.levelList.innerHTML, /onclick="toggleLevel\(4,false\)"/);
 });
 
 test("permission management filters documents by public mode", () => {

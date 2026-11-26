@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function createStore(storage = new Map(), accounts = []) {
+function createStore(storage = new Map(), accounts = [], clock = Date) {
   const window = {
     addEventListener() {},
     dispatchEvent() {},
@@ -20,6 +20,7 @@ function createStore(storage = new Map(), accounts = []) {
     CustomEvent: class {
       constructor(type, options) { this.type = type; this.detail = options?.detail; }
     },
+    Date: clock,
     console,
   };
   window.localStorage = context.localStorage;
@@ -97,6 +98,84 @@ test("limited grants inherit the longest live term and retain scoped expiration 
   assert.equal(store.documentRights(doc, "国际航运研究中心", "intl-1").history.length, 0);
   const reloaded = createStore(storage).store;
   assert.equal(reloaded.documentRights(reloaded.getDoc(doc.id), dept, user).history.length, 2);
+});
+
+test("staggered grants expire independently and restore the publication default immediately", () => {
+  const dept = "动力研究院";
+  const person = "power-1";
+  const start = Date.parse("2026-11-25T01:00:00Z");
+  const first = start + 86400000;
+  const second = first + 86400000;
+  let now = start;
+  class TestClock extends Date { static now() { return now; } }
+
+  for (const accessMode of ["public", "limited"]) {
+    for (const departmentFirst of [true, false]) {
+      now = start;
+      const { store } = createStore(new Map(), [], TestClock);
+      const doc = store.loadDocs().find((item) => item.accessMode === accessMode && item.ownerDept !== dept);
+      const mode = accessMode === "limited" ? "public" : "limited";
+      const until = (time) => new Date(time).toISOString();
+      store.setGrantMode([doc.id], "dept", dept, mode, 4, until(departmentFirst ? first : second));
+      store.setGrantMode([doc.id], "person", person, mode, 4, until(departmentFirst ? second : first));
+
+      now = first - 1;
+      assert.equal(store.documentRights(doc, dept, person).download.expiresAt, until(second));
+      now = first;
+      assert.equal(store.effectiveLevel(doc, dept), departmentFirst ? 3 : 4);
+      assert.equal(store.effectiveAccessLevel(doc, dept, person), 4);
+      assert.equal(store.documentRights(doc, dept, person).download.source, departmentFirst ? "person" : "dept");
+      assert.equal(Boolean(store.documentRights(doc, dept, "power-2").download), !departmentFirst);
+
+      now = second;
+      assert.equal(store.effectiveLevel(doc, dept), 3);
+      assert.equal(store.effectiveAccessLevel(doc, dept, person), 3);
+      assert.equal(store.documentRights(doc, dept, person).download, null);
+      assert.equal(Boolean(store.documentRights(doc, dept, person).read), accessMode === "public");
+      assert.equal(store.isTrialAccess(doc, dept, person), accessMode === "limited");
+      assert.equal(store.purgeExpired(), 2);
+      assert.equal(store.effectiveAccessLevel(doc, dept, person), 3);
+    }
+  }
+});
+
+test("permission summary selects the effective deadline and respects a permanent grant", () => {
+  const { store } = createStore();
+  const dept = "动力研究院";
+  const person = "power-1";
+  const doc = store.loadDocs().find((item) => item.accessMode === "limited" && item.ownerDept !== dept);
+  const soon = new Date(Date.now() + 86400000).toISOString();
+  const later = new Date(Date.now() + 2 * 86400000).toISOString();
+  store.setGrantMode([doc.id], "dept", dept, "public", 4, soon);
+  store.setGrantMode([doc.id], "person", person, "public", 4, later);
+  assert.equal(store.permissionSummary(doc, dept, person).grant.source, "person");
+  assert.equal(store.permissionSummary(doc, dept, person).grant.expiresAt, later);
+
+  store.setGrantMode([doc.id], "dept", dept, "public", 4);
+  const permanent = store.permissionSummary(doc, dept, person);
+  assert.equal(permanent.grant.source, "dept");
+  assert.equal(permanent.grant.expiresAt, null);
+
+  store.clearPermissions([doc.id], "person", person);
+  assert.equal(store.permissionSummary(doc, dept, person).level, 4);
+});
+
+test("legacy search-only grants become searchable and visible without enabling online reading", () => {
+  const { store, storage } = createStore();
+  const dept = "动力研究院";
+  const person = "power-1";
+  const doc = store.loadDocs().find((item) => item.accessMode === "limited" && item.ownerDept !== dept);
+  store.setGrantMode([doc.id], "dept", dept, "limited", 1);
+  assert.equal(store.getDoc(doc.id).permissions[dept], 2);
+  assert.equal(store.isTrialAccess(doc, dept), false);
+  assert.equal(store.documentRights(doc, dept, person).read, null);
+
+  const saved = JSON.parse(storage.get("baige.library.docs.v4"));
+  saved.find((item) => item.id === doc.id).permissions[dept] = 1;
+  storage.set("baige.library.docs.v4", JSON.stringify(saved));
+  const reloadedStore = createStore(storage).store;
+  assert.equal(reloadedStore.effectiveAccessLevel(reloadedStore.getDoc(doc.id), dept, person), 2);
+  assert.equal(reloadedStore.isTrialAccess(reloadedStore.getDoc(doc.id), dept, person), false);
 });
 
 test("library store merges home, permission and file seed data", () => {
@@ -209,7 +288,7 @@ test("library store mutations are shared by permission, file and home views", ()
 
   store.setPermissions([created[0].id], "动力研究院", 4, "2020-01-01T00:00:00.000Z");
   assert.equal(store.getDoc(created[0].id).permissions["动力研究院"], 4);
-  assert.equal(store.effectiveLevel(store.getDoc(created[0].id), "动力研究院"), 0);
+  assert.equal(store.effectiveLevel(store.getDoc(created[0].id), "动力研究院"), 3);
   assert.equal(store.purgeExpired(), 1);
   assert.equal(store.effectiveLevel(store.getDoc(created[0].id), "动力研究院"), 3);
 
@@ -248,7 +327,7 @@ test("personal permissions cannot reduce the department baseline", () => {
   store.setPermissions([doc.id], "动力研究院", 3);
   assert.throws(
     () => store.setPersonPermissions([doc.id], "power-1", 2),
-    /个人权限必须高于部门基础权限/,
+    /个人授权不能低于部门基础权限/,
   );
   assert.equal(store.effectiveLevel(store.getDoc(doc.id), "动力研究院"), 3);
   assert.equal(store.effectivePersonLevel(store.getDoc(doc.id), "power-1"), 0);
@@ -301,7 +380,7 @@ test("limited publication uses target-level public grants for full text and down
   assert.equal(store.getDoc(doc.id).publicDept["动力研究院"], undefined);
 });
 
-test("all-public documents use 0-4 target levels and never use target public mode", () => {
+test("all-public documents use combined discovery and never use target public mode", () => {
   const { store } = createStore();
   const doc = store.loadDocs().find((item) => item.accessMode === "public");
   assert.ok(doc);
@@ -310,7 +389,7 @@ test("all-public documents use 0-4 target levels and never use target public mod
 
   store.setPermissions([doc.id], "动力研究院", 1);
   let updated = store.getDoc(doc.id);
-  assert.equal(store.effectiveLevel(updated, "动力研究院"), 1);
+  assert.equal(store.effectiveLevel(updated, "动力研究院"), 2);
   store.setPermissions([doc.id], "动力研究院", 4);
   updated = store.getDoc(doc.id);
   assert.equal(store.effectiveLevel(updated, "动力研究院"), 4);

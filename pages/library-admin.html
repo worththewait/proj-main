@@ -908,7 +908,7 @@
           <span class="dept-info">!
             <span class="tip-pop">
             <div class="tp-tt">部门管理员授权</div>
-            <div class="tp-bd">列表只显示当前管理部门负责类型的文档。左侧部门节点设置部门整体权限，展开到人员可设置单人权限；部门权限是基础权限，个人权限只能增加，不能降低部门权限；低于或等于部门基础的个人级别不可选，数据层也不会接受低于部门基础的个人授权。可设置权限级别和有效期，到期自动回收。</div>
+            <div class="tp-bd">列表只显示当前管理部门负责类型的文档。选择部门可设置部门权限，展开后可单独给人员加授。个人始终继承部门当前有效的权限，同一项权限可以为个人设定单独的到期时间。个人加授到期后继续继承部门权限。</div>
             </span>
           </span>
           <span class="admin-dept" id="adminDeptLabel">管理身份：—</span>
@@ -977,7 +977,7 @@
         <div class="grant-mode" id="grantModeBox">
           <div class="gm-head">授权模式</div>
           <div class="gm-options">
-            <label class="gm-option"><input type="radio" name="revokeGrantMode" value="limited" onchange="onRevokeGrantModeChange('limited')" /><span><b>有限公开</b><small>0—3 级；1—3 级为试读</small></span></label>
+            <label class="gm-option"><input type="radio" name="revokeGrantMode" value="limited" onchange="onRevokeGrantModeChange('limited')" /><span><b>有限公开</b><small>可设置可见与可搜索，或开放前 2 页试读</small></span></label>
             <label class="gm-option"><input type="radio" name="revokeGrantMode" value="public" onchange="onRevokeGrantModeChange('public')" /><span><b>全部公开</b><small>当前对象可在线阅读全文并下载</small></span></label>
           </div>
           <div class="gm-info" id="grantModeInfo" hidden>全部公开只影响当前部门/人员：可在线阅读全文并下载；其他部门/人员仍按有限公开处理。</div>
@@ -1219,7 +1219,7 @@
 <script src="../src/data.js?v=20261123-account-rights"></script>
 <script src="../src/iam-menu-catalog.js?v=20261113"></script>
 <script src="../src/iam-store.js?v=20261116-role-simple"></script>
-<script src="../src/library-store.js?v=20261123-account-rights"></script>
+<script src="../src/library-store.js?v=20261125-permission-expiry"></script>
 <script src="../src/ui.js"></script>
 <script>
 /* ══════════════════════════════════════
@@ -2793,18 +2793,15 @@ const CATS = BaigeLibraryStore.categories;
 let DOCS = [];
 function reloadDocsFromStore(){
   const types = BaigeLibraryStore.managerTypes(adminDept);
+  const now = Date.now();
   DOCS = BaigeLibraryStore.managedDocs(adminDept).filter(d => types.includes(d.category)).map(d => {
     const isPerson = targetType === 'person' && Boolean(targetPerson);
     const person = isPerson ? BaigeLibraryStore.people.find(item => item.id === targetPerson) : null;
     const dept = isPerson ? person?.dept : curDept;
-    const basePerm = dept ? BaigeLibraryStore.effectiveLevel(d, dept) : 0;
-    const extraPerm = isPerson ? BaigeLibraryStore.effectivePersonLevel(d, targetPerson) : 0;
-    const effectivePerm = isPerson ? Math.max(basePerm, extraPerm) : basePerm;
-    const grantPublic = isPerson
-      ? BaigeLibraryStore.isPersonPublicGrant(d, targetPerson)
-      : (dept ? BaigeLibraryStore.isDeptPublicGrant(d, dept) : false);
-    const isTrial = BaigeLibraryStore.isTrialAccess(d, dept, isPerson ? targetPerson : '');
-    const fromPerson = isPerson && extraPerm > basePerm;
+    const personId = person?.id || '';
+    const { deptLevel, personLevel, level, grant } = BaigeLibraryStore.permissionSummary(d, dept, personId, now);
+    const grantPublic = d.accessMode === 'limited' && level === 4;
+    const isTrial = BaigeLibraryStore.isTrialAccess(d, dept, personId, now);
     return {
       ...d,
       name: d.title,
@@ -2812,15 +2809,12 @@ function reloadDocsFromStore(){
       srcLabel: d.sourceLabel,
       type: d.category,
       isPerson,
-      basePerm,
-      extraPerm,
-      perm: effectivePerm,
+      basePerm: deptLevel,
+      extraPerm: personLevel,
+      perm: level,
       grantPublic,
       isTrial,
-      permSource: fromPerson ? 'person' : 'dept',
-      permExpiry: fromPerson
-        ? (d.personPermissionExpiry?.[targetPerson] || null)
-        : (d.permissionExpiry?.[dept] || (isPerson ? d.personPermissionExpiry?.[targetPerson] : null) || null)
+      effectiveGrant: grant,
     };
   });
 }
@@ -2828,8 +2822,9 @@ let source='all', curType='all', curAccess='all', kw='', page=1, size=12, aiMode
 let selected = new Set();
 let revokeTarget = null;
 
-const LV_NAME = {0:'不额外授权',1:'可搜索',2:'可见',3:'可在线查看',4:'可下载'};
-const LV_DESC = {1:'仅可通过检索命中标题/摘要等元信息',2:'可浏览列表与详情元数据，不可看全文',3:'可在线预览全文，不可下载（默认）',4:'完整权限，可下载（需按需授予）'};
+const LV_NAME = {0:'不额外授权',2:'可见与可搜索',3:'可在线查看',4:'可下载'};
+const LV_DESC = {2:'可在列表和检索结果中看到文档及其基本信息',3:'可在线阅读全文',4:'可在线阅读全文并下载原件'};
+const PERMISSION_LEVELS = [2, 3, 4];
 
 function setSource(s){
   source = s === 'crawl' || s === 'upload' ? s : 'all';
@@ -2894,7 +2889,7 @@ function render(){
         <td><div class="d-name">${d.name}<span class="access-pill ${d.accessMode==='limited'?'limited':'public'}">${d.accessMode==='limited'?'有限公开':'全部公开'}</span></div><div class="d-sub">${d.org} · ${d.author} · ${d.date}</div></td>
         <td><span class="d-src ${d.src==='crawl'?'src-crawl':'src-upload'}">${d.srcLabel}</span></td>
         <td class="src-type">${d.type || '—'}</td>
-        <td>${noPermission ? '<span class="pbadge none">没有权限</span>' : ''}${publicTarget}${levels}${trial}${d.grantPublic ? '' : permSourceHtml(d)}${permExpiryHtml(d)}</td>
+        <td>${noPermission ? '<span class="pbadge none">没有权限</span>' : ''}${publicTarget}${levels}${trial}${permSourceHtml(d)}${permExpiryHtml(d)}</td>
         <td class="act-cell">
           ${d.perm===0
             ? '<span class="row-act grant" onclick="singleRevoke('+d.id+')">授权</span>'
@@ -2923,28 +2918,28 @@ function changeSize(v){ size=parseInt(v); page=1; render(); }
 function resetList(){ page=1; render(); }
 
 /* 当前权限列：拥有全部展示，不赋予显式红标 */
-const PERM_NAMES = ['可搜索','可见','可在线查看','可下载'];
 function permBadges(p, max=4){
   if(p===0) return '';
-  return PERM_NAMES.slice(0, max).map((n,i)=>'<span class="pbadge '+(p>=(i+1)?'on':'off')+'">'+n+'</span>').join('');
+  return PERMISSION_LEVELS.filter(level => level <= max).map(level => '<span class="pbadge '+(p>=level?'on':'off')+'">'+LV_NAME[level]+'</span>').join('');
 }
 function permSourceHtml(d){
   if(!d.isPerson) return '';
-  const extra = d.extraPerm > d.basePerm ? `个人加授 ${d.extraPerm}` : '个人未加授';
-  return `<div class="perm-source">部门基础 ${d.basePerm} · ${extra}</div><div class="perm-effective">生效 ${d.perm}</div>`;
+  const label = (level) => level === 4 && d.accessMode === 'limited' ? '全文与下载' : LV_NAME[level];
+  const extra = d.extraPerm ? `个人加授 ${label(d.extraPerm)}` : '个人未加授';
+  return `<div class="perm-source">部门基础 ${d.basePerm ? label(d.basePerm) : '无权限'} · ${extra}</div>`;
 }
 function permExpiryHtml(d){
-  if(!d.permExpiry) return '';
-  const expired = Date.parse(d.permExpiry) <= Date.now();
-  const date = new Date(d.permExpiry);
-  const text = Number.isNaN(date.getTime()) ? d.permExpiry : date.toLocaleDateString('zh-CN');
-  const source = d.permSource === 'person' ? '个人' : '部门';
-  return `<div class="perm-expiry${expired ? ' expired' : ''}">${expired ? source + '授权已过期' : source + '授权至 ' + text}</div>`;
+  const grant = d.effectiveGrant;
+  if(!grant) return '';
+  const source = { owner:'归属本部门', person:'个人授权', dept:'部门权限' }[grant.source];
+  const capability = d.grantPublic ? '全文与下载' : LV_NAME[d.perm];
+  const end = grant.expiresAt ? '至 ' + new Date(grant.expiresAt).toLocaleString('zh-CN', { hour12:false }) : '持续有效';
+  return `<div class="perm-expiry">${capability} · ${source} ${end}</div>`;
 }
 
 /* 设置权限弹窗 */
 let selectedLevel=3, revokeCount=0, revokeMinLevel=0;
-let revokeExpiryMode='permanent', revokeExpiryDate='';
+let revokeExpiryMode='permanent', revokeExpiryDate='', revokeExistingExpiry=null;
 let revokeGrantMode='limited';
 function targetDocsForRevoke(){
   if(revokeTarget==='selected') return [...selected].map(id=>DOCS.find(d=>d.id===id)).filter(Boolean);
@@ -2963,7 +2958,7 @@ function openRevoke(count){
     ? BaigeLibraryStore.isPersonPublicGrant(d, targetPerson)
     : BaigeLibraryStore.isDeptPublicGrant(d, curDept));
   const currentLevel = isPerson
-    ? Math.max(...extras, revokeMinLevel)
+    ? Math.max(...extras, 0)
     : Math.max(...docs.map(d=>Number(d.perm)||0), 0);
   selectedLevel = currentPublic ? 4 : Math.max(0, Math.min(allLimited ? 3 : 4, currentLevel));
   revokeGrantMode = allLimited && currentPublic ? 'public' : 'limited';
@@ -2971,7 +2966,7 @@ function openRevoke(count){
   if(grantModeBox) grantModeBox.hidden = !allLimited;
   const targetName = isPerson ? ((BaigeLibraryStore.people.find(p=>p.id===targetPerson)?.name || '人员') + '（' + curDept + '）') : curDept;
   const personNote = isPerson
-    ? '个人权限以部门权限为基础，只能高于部门权限；低于或等于部门基础权限的级别不可选。'
+    ? '个人继续继承部门权限。权限相同时可单独设置到期时间，个人授权到期后仍可使用部门有效权限。'
     : '可多选，勾选高级别自动包含低级别。';
   document.getElementById('revokeDesc').innerHTML = '请选择要赋予 <b>'+window.BaigeUI.escapeHtml(targetName)+'</b> 对所选 <b>'+count+'</b> 篇文档的权限。'+personNote;
   const noneLabel = document.getElementById('revokeNoneLabel');
@@ -2982,13 +2977,16 @@ function openRevoke(count){
   if(modalTitle) modalTitle.textContent = isPerson ? '设置个人权限' : '设置权限';
   const confirmButton = document.querySelector('#revokeMask .modal-foot .btn.primary');
   if(confirmButton) confirmButton.textContent = isPerson ? '确认加授' : '确认赋予';
-  const expiry = docs.map(d => isPerson
+  const expiries = docs.map(d => isPerson
     ? (d.personPermissionExpiry?.[targetPerson] || null)
-    : (d.permissionExpiry?.[curDept] || null)).find(Boolean) || null;
+    : (d.permissionExpiry?.[curDept] || null));
+  const expiry = expiries.find(value => Date.parse(value) > Date.now());
   revokeExpiryMode = 'permanent';
   revokeExpiryDate = '';
-  if(expiry && Date.parse(expiry) > Date.now()){
+  revokeExistingExpiry = null;
+  if(expiry){
     revokeExpiryMode = 'custom';
+    revokeExistingExpiry = expiry;
     const date = new Date(expiry);
     revokeExpiryDate = date.getFullYear() + '-' + String(date.getMonth()+1).padStart(2,'0') + '-' + String(date.getDate()).padStart(2,'0');
   }
@@ -3006,17 +3004,16 @@ function revokeMaxLevel(){
 }
 function renderLevels(){
   const maxLevel = revokeMaxLevel();
-  document.getElementById('levelList').innerHTML = Array.from({length:maxLevel},(_,idx)=>idx+1).map(i=>{
-    const lv=i;
-    const n=PERM_NAMES[i-1];
-    const disabled = targetType === 'person' && lv <= revokeMinLevel;
+  document.getElementById('levelList').innerHTML = PERMISSION_LEVELS.filter(level => level <= maxLevel).map(lv=>{
+    const n=LV_NAME[lv];
+    const disabled = targetType === 'person' && lv < revokeMinLevel;
     const checked = selectedLevel>=lv;
     const click = disabled ? '' : `onclick="toggleLevel(${lv},${!checked})"`;
     const limited = revokeAllLimited();
     const desc = disabled ? '已包含在部门基础权限中'
-      : (limited && lv <= 3 ? '有限公开文档中为试读状态，只能看前 2 页' : LV_DESC[lv]);
+      : (limited && lv === 3 ? '有限公开文档可试读前 2 页' : LV_DESC[lv]);
     return `<label class="level-item ${checked?'sel':''} ${disabled?'is-disabled':''}" data-lv="${lv}" ${click}>
-      <span class="lv-ic"><svg viewBox="0 0 24 24"><path d="${LV_ICON[i-1]}"/></svg></span>
+      <span class="lv-ic"><svg viewBox="0 0 24 24"><path d="${LV_ICON[lv-1]}"/></svg></span>
       <span class="lv-body"><span class="lv-name">${n}</span><div class="lv-desc">${desc}</div></span>
       <span class="lv-check"><svg viewBox="0 0 24 24"><path d="M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z"/></svg></span>
     </label>`;
@@ -3035,19 +3032,24 @@ function updateRevokeConfirm(){
   else button.textContent = isPerson ? '确认加授' : '确认赋予';
 }
 function toggleLevel(lv, checked){
-  if(targetType === 'person' && lv <= revokeMinLevel) return;
+  if(targetType === 'person' && lv < revokeMinLevel) return;
   if(checked){ selectedLevel = Math.max(selectedLevel, lv); }
-  else { selectedLevel = Math.min(selectedLevel, lv-1); }
+  else {
+    const lower = lv === 2 ? 0 : lv - 1;
+    selectedLevel = targetType === 'person' && lower < revokeMinLevel ? 0 : lower;
+  }
   renderLevels();
 }
 function pickNone(){ selectedLevel=0; revokeGrantMode='limited'; renderLevels(); renderGrantMode(); }
 function onRevokeExpiryChange(value){
+  if(value !== revokeExpiryMode) revokeExistingExpiry = null;
   revokeExpiryMode = value;
   const date = document.getElementById('revokeExpiryDate');
   if(date) date.hidden = value !== 'custom';
   renderRevokeExpiry();
 }
 function onRevokeExpiryDateChange(value){
+  if(value !== revokeExpiryDate) revokeExistingExpiry = null;
   revokeExpiryDate = value;
   renderRevokeExpiry();
 }
@@ -3056,12 +3058,12 @@ function renderRevokeExpiry(){
   const date = document.getElementById('revokeExpiryDate');
   const hint = document.getElementById('revokeExpiryHint');
   const publicMode = revokeGrantMode === 'public';
-  const noExtra = targetType === 'person' && selectedLevel <= revokeMinLevel;
-  const disabled = !publicMode && (selectedLevel === 0 || noExtra);
+  const disabled = !publicMode && selectedLevel === 0;
   if(select){ select.disabled = disabled; select.value = revokeExpiryMode; }
   if(date){ date.disabled = disabled; date.hidden = disabled || revokeExpiryMode !== 'custom'; date.value = revokeExpiryDate || ''; }
   if(hint){
     if(disabled) hint.textContent = targetType === 'person' ? '不额外授权时沿用部门基础权限，无需设置有效期。' : '不授权后无需设置有效期。';
+    else if(revokeExistingExpiry) hint.textContent = '当前授权至 ' + new Date(revokeExistingExpiry).toLocaleString('zh-CN', { hour12:false }) + '。';
     else if(publicMode) hint.textContent = revokeExpiryMode === 'custom'
       ? (revokeExpiryDate ? '将在 ' + revokeExpiryDate + ' 23:59 自动回收全部公开。' : '请选择到期日期；到期当天 23:59 自动回收全部公开。')
       : (revokeExpiryMode === 'permanent' ? '永久有效；全部公开可在线阅读全文并下载。' : '将在 ' + revokeExpiryMode + ' 天后自动回收全部公开。');
@@ -3096,8 +3098,8 @@ function revokeSelected(){ if(!selected.size) return; revokeTarget='selected'; o
 function revokeScope(){ const list=filtered(); if(!list.length){ showToast('当前筛选范围为空'); return; } revokeTarget='scope'; openRevoke(list.length); }
 function confirmRevoke(){
   const isPerson = targetType === 'person' && Boolean(targetPerson);
-  if(revokeGrantMode === 'limited' && isPerson && selectedLevel > 0 && selectedLevel <= revokeMinLevel){
-    showToast('个人权限必须高于部门基础权限','warning');
+  if(revokeGrantMode === 'limited' && isPerson && selectedLevel > 0 && selectedLevel < revokeMinLevel){
+    showToast('个人授权不能低于部门基础权限','warning');
     return;
   }
   let expiresAt = null;
@@ -3105,7 +3107,7 @@ function confirmRevoke(){
   if(needsExpiry && revokeExpiryMode !== 'permanent'){
     if(revokeExpiryMode === 'custom'){
       if(!revokeExpiryDate){ showToast('请选择授权到期日期','warning'); return; }
-      const custom = new Date(revokeExpiryDate + 'T23:59:59');
+      const custom = new Date(revokeExistingExpiry || (revokeExpiryDate + 'T23:59:59'));
       if(Number.isNaN(custom.getTime()) || custom.getTime() <= Date.now()){ showToast('授权到期日期必须晚于当前时间','warning'); return; }
       expiresAt = custom.toISOString();
     } else {
@@ -3180,12 +3182,10 @@ function clearKw(){
 
 
 reloadDocsFromStore(); renderDepts(); renderTypes(); renderAccess(); renderAdminIdentity(); renderLibDeptSwitcher();
-setInterval(() => {
-  if(BaigeLibraryStore.purgeExpired()){
-    reloadDocsFromStore();
-    if(curDept) render();
-  }
-}, 30000);
+BaigeLibraryStore.watchPermissionExpiry(() => {
+  reloadDocsFromStore();
+  if(curDept) render();
+});
 </script>
 <script src="../src/page-bridge.js"></script>
 <script>

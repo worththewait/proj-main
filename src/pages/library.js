@@ -12,7 +12,7 @@
     ownerDept: doc.ownerDept, accessMode: doc.accessMode, id: doc.id,
   });
   const docs = store.loadDocs().filter(mayDisplay).map(pageDoc);
-  const { escapeHtml, hydrate, icon } = window.BaigeUI;
+  const { escapeHtml, hydrate } = window.BaigeUI;
   const page = window.BaigePage;
   const policy = window.BaigePermissions;
   const simulateReader = !policy.roleQuery;
@@ -80,6 +80,7 @@
     rightsPager: $("rightsPager"),
     viewer: $("viewerView"),
     viewerBackLabel: $("viewerBackLabel"),
+    download: document.querySelector("[data-action='download']"),
     vToggle: $("vToggle"),
     vSide: $("vSide"),
     vKw: $("vKw"),
@@ -123,9 +124,12 @@
     toastTimer: 0,
   };
   let lastFocus = null;
-  const liveDoc = (doc) => store.getDoc(doc.id);
+  const liveDoc = (doc) => doc && store.getDoc(doc.id);
   const rightsFor = (doc) => store.documentRights(liveDoc(doc), state.department, state.user);
-  const permLevel = (doc) => store.effectiveAccessLevel(liveDoc(doc), state.department, state.user);
+  const canDiscover = (doc) => {
+    const current = liveDoc(doc);
+    return mayDisplay(current) && store.effectiveAccessLevel(current, state.department, state.user) >= 2;
+  };
   const isOwner = (doc) => doc.ownerDept === state.department;
   const isTrial = (doc) => store.isTrialAccess(liveDoc(doc), state.department, state.user);
   const canFull = (doc) => mayDisplay(liveDoc(doc)) && Boolean(rightsFor(doc).read);
@@ -133,13 +137,9 @@
   const accessNote = (doc) => {
     if (isOwner(doc)) return doc.accessMode === "limited" ? "有限公开 · 本部门全文" : "全部公开 · 本部门全文";
     if (doc.accessMode === "limited" && canFull(doc)) return canDownload(doc) ? "有限公开 · 已授权全文和下载" : "有限公开 · 已授权全文";
-    if (doc.accessMode === "public") {
-      if (permLevel(doc) <= 0) return "没有权限";
-      if (permLevel(doc) >= 3) return "全部公开 · 全文";
-      return permLevel(doc) === 2 ? "全部公开 · 仅可见" : "全部公开 · 仅可搜索";
-    }
+    if (doc.accessMode === "public" && canFull(doc)) return "全部公开 · 全文";
     if (isTrial(doc)) return "有限公开 · 试读 2 页";
-    return "没有权限";
+    return "可见与可搜索";
   };
   const backgroundNodes = [ui.banner, ui.home, ui.list, ui.results, ui.rights];
 
@@ -206,7 +206,7 @@
   }
 
   function renderHot() {
-    let list = state.category === "全部" ? [...docs] : docs.filter((doc) => doc.cat === state.category);
+    const list = docs.filter((doc) => (state.category === "全部" || doc.cat === state.category) && canDiscover(doc));
     list.sort((a, b) => state.tab === "hot" ? b.hot - a.hot : (b.date > a.date ? 1 : -1));
     if (!list.length) {
       ui.hotGrid.innerHTML = `<div class="sr-empty">「${text(state.category === "全部" ? "全部" : state.category)}」分类下暂无${state.tab === "hot" ? "热门" : "最新"}文档<br><button class="more" type="button" data-action="category" data-category="全部">查看全部文档</button></div>`;
@@ -261,38 +261,23 @@
     if (scroll && section !== "rights") target?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  const sourceLabels = { dept: "部门授权", person: "个人授权", owner: "归属本部门", public: "文库公开规则" };
+  const sourceLabels = { dept: "部门授权", person: "个人授权", owner: "归属本部门" };
   const rightsDate = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
 
   const endedStatus = (record) => record.status === "expired" ? "已到期" : "已撤回";
-  const scopeLabel = (record) => record.read && record.download ? "阅读和下载" : record.read ? "全文阅读" : "原件下载";
-  function rightsDeadline(grant, now, ownerAction, endedGrant) {
+  const scopeLabel = (doc) => doc.accessMode === "limited" ? "全文阅读和原件下载" : "原件下载";
+  function rightsDeadline(grant, now, endedGrant) {
     if (!grant) {
       if (!endedGrant) return '<span class="rights-muted">未获授权</span>';
       return `<span class="rights-deadline-status">${endedStatus(endedGrant)}</span>
         <time class="rights-deadline-note" datetime="${text(endedGrant.endedAt)}">${rightsDate.format(Date.parse(endedGrant.endedAt))}</time>`;
     }
-    if (!grant.expiresAt) {
-      if (grant.source === "owner") {
-        return `<span class="rights-deadline-status">${ownerAction}</span>
-          <span class="rights-deadline-note">无固定到期日</span>`;
-      }
-      const label = grant.source === "public" ? "公开可读" : "永久有效";
-      return `<span class="rights-deadline-status">${label}</span>`;
-    }
+    if (!grant.expiresAt) return `<span class="rights-deadline-status">${grant.source === "owner" ? "无固定到期日" : "永久有效"}</span>`;
     const deadline = new Date(grant.expiresAt);
     const remaining = deadline.getTime() - now;
     const days = Math.ceil(remaining / 86400000);
     return `<time class="rights-deadline-date" datetime="${text(grant.expiresAt)}" title="${text(deadline.toLocaleString("zh-CN"))}">${rightsDate.format(deadline)}</time>
       <span class="rights-deadline-note${days <= 7 ? " is-soon" : ""}">${remaining < 86400000 ? "不足 1 天" : `剩 ${days} 天`}</span>`;
-  }
-
-  function rightsSources(read, download) {
-    if (read?.source === download?.source || !download) return sourceLabels[read?.source] || "—";
-    if (!read) return sourceLabels[download.source];
-    if (read.source === "public") return `<span class="rights-muted">下载</span> · ${sourceLabels[download.source]}`;
-    return `<div class="rights-line"><span class="rights-muted">阅读</span><span>${sourceLabels[read.source]}</span></div>
-      <div class="rights-line"><span class="rights-muted">下载</span><span>${sourceLabels[download.source]}</span></div>`;
   }
 
   function renderRightsRow({ doc, read, download, history, endedDownload }, historyView, now) {
@@ -303,43 +288,40 @@
     if (historyView) {
       const entries = (label, format) => `<td data-label="${label}">${history.map((record) => `<div class="rights-history-item">${format(record)}</div>`).join("")}</td>`;
       return `<tr>${documentCells}
-        ${entries("结束的授权", (record) => `${scopeLabel(record)} <span class="rights-muted">${endedStatus(record)}</span>`)}
+        ${entries("结束的授权", (record) => `${scopeLabel(doc)} <span class="rights-muted">${endedStatus(record)}</span>`)}
         ${entries("结束时间", (record) => rightsDate.format(Date.parse(record.endedAt)))}
         ${entries("权益来源", (record) => sourceLabels[record.source])}</tr>`;
     }
     return `<tr>${documentCells}
-      <td class="rights-deadline" data-label="全文有效期">${rightsDeadline(read, now, "可阅读全文")}</td>
-      <td class="rights-deadline" data-label="下载有效期">${rightsDeadline(download, now, "可下载原件", endedDownload)}</td>
-      <td data-label="权益来源">${rightsSources(read, download)}</td>
-      <td class="rights-actions" data-label="操作">${read ? `<button type="button" data-action="read-rights-doc" data-doc-id="${doc.id}">${icon("book")}阅读全文</button>` : ""}
-        ${download ? `<button type="button" data-action="download-rights-doc" data-doc-id="${doc.id}">${icon("download")}下载原件</button>` : ""}</td>
+      <td data-label="有效期">
+        <div class="rights-period">${rightsDeadline(download, now, endedDownload)}</div>
+        <div class="rights-period-scope">${scopeLabel(doc)}${!limited && (read?.source === "public" || read?.source === "owner") ? " · 全文公开可读" : ""}</div>
+      </td>
+      <td data-label="权益来源">${sourceLabels[(download || endedDownload)?.source] || "—"}</td>
     </tr>`;
   }
 
   function renderRights() {
-    const focused = ui.rightsContent.contains(document.activeElement) ? document.activeElement.dataset : null;
     const now = Date.now();
     const historyView = state.rightsTab === "history";
     ui.rightsIdentity.textContent = [state.department, state.readerName].filter(Boolean).join(" · ");
     const keyword = state.rightsQuery.toLowerCase();
     const access = ui.rightsAccess.value;
     const docs = store.loadDocs();
-    store.purgeExpired();
     const rows = docs.filter((doc) => mayDisplay(doc) && (!access || doc.accessMode === access)
       && doc.title.toLowerCase().includes(keyword)).map((doc) => {
       const rights = store.documentRights(doc, state.department, state.user, now);
-      const history = rights.history.slice().sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt));
-      return { doc, ...rights, history, endedDownload: history.find((record) => record.download) };
-    }).filter(({ received, read, download, history, endedDownload }) => {
+      const history = rights.history.filter((record) => record.download).sort((a, b) => Date.parse(b.endedAt) - Date.parse(a.endedAt));
+      return { doc, ...rights, history, endedDownload: history[0] };
+    }).filter(({ doc, read, download, history, endedDownload }) => {
       if (historyView) return history.length > 0;
-      return received || Boolean(download || (read && endedDownload));
+      return Boolean(download || (doc.accessMode === "public" && read && endedDownload));
     });
     if (historyView) {
       rows.sort((a, b) => Date.parse(b.history[0].endedAt) - Date.parse(a.history[0].endedAt));
     } else {
-      const firstEnd = (row) => Math.min(row.read?.expiresAt ? Date.parse(row.read.expiresAt) : Infinity,
-        row.download?.expiresAt ? Date.parse(row.download.expiresAt) : Infinity);
-      rows.sort((a, b) => firstEnd(a) - firstEnd(b) || a.doc.title.localeCompare(b.doc.title, "zh-CN"));
+      const expires = (row) => row.download?.expiresAt ? Date.parse(row.download.expiresAt) : Infinity;
+      rows.sort((a, b) => expires(a) - expires(b) || a.doc.title.localeCompare(b.doc.title, "zh-CN"));
     }
 
     const pages = Math.max(1, Math.ceil(rows.length / state.rightsSize));
@@ -357,17 +339,14 @@
     }
     const start = (state.rightsPage - 1) * state.rightsSize;
     const body = rows.slice(start, start + state.rightsSize).map((row) => renderRightsRow(row, historyView, now)).join("");
-    const dateHeading = historyView ? '' : ' class="rights-deadline"';
+    const periodHeading = historyView
+      ? '<th scope="col">结束的授权</th><th scope="col">结束时间</th>'
+      : '<th scope="col"><span class="rights-period-heading">有效期 <small>有限公开授权全文和下载，全部公开加授下载</small></span></th>';
     ui.rightsContent.innerHTML = `<table class="rights-table${historyView ? " is-history" : ""}">
-      <thead><tr><th scope="col">文档名称</th><th scope="col">公开方式</th><th scope="col"${dateHeading}>${historyView ? "结束的授权" : "全文有效期"}</th>
-        <th scope="col"${dateHeading}>${historyView ? "结束时间" : "下载有效期"}</th><th scope="col">权益来源</th>${historyView ? "" : '<th scope="col">操作</th>'}</tr></thead>
+      <thead><tr><th scope="col">文档名称</th><th scope="col">公开方式</th>${periodHeading}
+        <th scope="col">权益来源</th></tr></thead>
       <tbody>${body}</tbody>
     </table>`;
-    if (focused?.docId) {
-      [...ui.rightsContent.querySelectorAll("button[data-doc-id]")]
-        .find(({ dataset }) => dataset.docId === focused.docId && dataset.action === focused.action)
-        ?.focus({ preventScroll: true });
-    }
   }
 
   function openRights() {
@@ -385,21 +364,6 @@
     if (state.section === "sr") renderSearchResults();
     else if (state.section === "list") renderList();
     ui.scroll.scrollTop = state.browseScroll;
-  }
-
-  function readRightsDoc(id, opener) {
-    const doc = store.getDoc(id);
-    if (!mayDisplay(doc) || !store.documentRights(doc, state.department, state.user).read) {
-      renderRights();
-      showToast("当前无法阅读全文");
-      return;
-    }
-    let index = docs.findIndex((item) => item.id === doc.id);
-    if (index < 0) {
-      index = docs.length;
-      docs.push(pageDoc(doc));
-    }
-    openDetail(index, opener);
   }
 
   function closeSearch() {
@@ -459,11 +423,12 @@
   }
 
   function renderSearchResults() {
-    const total = state.srData.length;
+    const visible = visibleRows("sr");
+    const total = visible.length;
     const pages = Math.max(1, Math.ceil(total / state.srSize));
     if (state.srPage > pages) state.srPage = pages;
     const keyword = ui.keyword.value.trim();
-    const list = state.srData.slice((state.srPage - 1) * state.srSize, state.srPage * state.srSize);
+    const list = visible.slice((state.srPage - 1) * state.srSize, state.srPage * state.srSize);
     ui.srGrid.innerHTML = total
       ? list.map(cardHTML).join("")
       : `<div class="sr-empty">${state.srTitle === "AI 语义检索结果"
@@ -499,12 +464,17 @@
   }
 
   function renderList() {
-    const total = state.listData.length;
+    const visible = visibleRows("list");
+    const total = visible.length;
     const pages = Math.max(1, Math.ceil(total / state.listSize));
     if (state.listPage > pages) state.listPage = pages;
-    ui.listGrid.innerHTML = state.listData.slice((state.listPage - 1) * state.listSize, state.listPage * state.listSize).map(cardHTML).join("");
+    ui.listGrid.innerHTML = visible.slice((state.listPage - 1) * state.listSize, state.listPage * state.listSize).map(cardHTML).join("");
     ui.listTotal.textContent = `共 ${total} 篇 · 第 ${state.listPage}/${pages} 页`;
     ui.listPager.innerHTML = pagerHTML("list", state.listPage, pages, state.listSize, [12, 24, 48], "列表每页数量");
+  }
+
+  function visibleRows(scope) {
+    return (scope === "sr" ? state.srData : scope === "list" ? state.listData : state.vData).filter(canDiscover);
   }
 
   function goToPage(scope, pageNumber) {
@@ -514,7 +484,8 @@
       ui.rightsPager.querySelector(".cur")?.focus({ preventScroll: true });
       return;
     }
-    const pages = Math.max(1, Math.ceil((scope === "sr" ? state.srData.length : scope === "list" ? state.listData.length : state.vData.length) / (scope === "sr" ? state.srSize : scope === "list" ? state.listSize : state.vSize)));
+    const size = scope === "sr" ? state.srSize : scope === "list" ? state.listSize : state.vSize;
+    const pages = Math.max(1, Math.ceil(visibleRows(scope).length / size));
     const target = Math.max(1, Math.min(pages, Number(pageNumber) || 1));
     if (scope === "sr") { state.srPage = target; renderSearchResults(); ui.results.scrollIntoView({ behavior: "smooth", block: "start" }); }
     else if (scope === "list") { state.listPage = target; renderList(); ui.list.scrollIntoView({ behavior: "smooth", block: "start" }); }
@@ -532,6 +503,10 @@
   function openDetail(index, opener = null) {
     const doc = docs[index];
     if (!doc) return;
+    if (!canDiscover(doc)) {
+      showToast("当前账号无权查看该文档");
+      return;
+    }
     const first = !ui.viewer.classList.contains("show");
     if (!state.opened.includes(index)) state.opened.push(index);
     state.active = index;
@@ -545,15 +520,22 @@
   }
 
   function renderViewer() {
+    state.opened = state.opened.filter((index) => canDiscover(docs[index]));
+    if (!state.opened.includes(state.active)) state.active = state.opened.at(-1) ?? null;
     const doc = docs[state.active];
-    if (!doc) return;
+    if (!doc) {
+      state.current = null;
+      closeViewer();
+      return;
+    }
     state.current = doc;
     renderTabs();
     ui.docTitle.textContent = doc.t;
     ui.qaTitle.textContent = doc.t;
     const access = accessNote(doc);
     const rights = mayDisplay(liveDoc(doc)) ? rightsFor(doc) : { read: null, download: null };
-    const expiryNote = (grant) => !grant ? "未开通" : grant.expiresAt ? `至 ${rightsDate.format(Date.parse(grant.expiresAt))}` : "持续有效";
+    ui.download.disabled = !rights.download;
+    const expiryNote = (grant) => !grant ? "未开通" : grant.expiresAt ? `至 ${new Date(grant.expiresAt).toLocaleString("zh-CN", { hour12: false })}` : "持续有效";
     ui.docMeta.innerHTML = `<span class="chip">${text(doc.cat)}</span> · <span>收录：${text(doc.date)} 10:24</span>${access ? ` · <span class="chip access">${text(access)}</span>` : ""}
       <div class="viewer-rights-meta"><span>全文阅读 ${expiryNote(rights.read)}</span><span>原件下载 ${expiryNote(rights.download)}</span>
       ${state.section !== "rights" ? '<button type="button" data-action="open-rights">查看全部权益</button>' : ""}</div>`;
@@ -684,14 +666,15 @@
 
   function renderViewerResults() {
     ui.vResult.classList.add("scrollable");
-    const total = state.vData.length;
+    const visible = visibleRows("v");
+    const total = visible.length;
     const pages = Math.max(1, Math.ceil(total / state.vSize));
     if (state.vPage > pages) state.vPage = pages;
     if (!total) {
       ui.vResult.innerHTML = '<div class="v-empty">未找到相关文档</div>';
       return;
     }
-    const list = state.vData.slice((state.vPage - 1) * state.vSize, state.vPage * state.vSize);
+    const list = visible.slice((state.vPage - 1) * state.vSize, state.vPage * state.vSize);
     let html = list.map((doc) => {
       const note = accessNote(doc) ? `<span class="perm-note${canFull(doc) ? "" : " limited"}">${accessNote(doc)}</span>` : "";
       return `<button class="v-item${docIndexOf(doc) === state.active ? " active" : ""}" type="button" data-action="open-doc" data-doc-id="${docIndexOf(doc)}"><span class="t">${text(doc.t)}</span><span class="m">${text(doc.date)}</span>${note}</button>`;
@@ -741,7 +724,7 @@
   }
 
   function renderHistoryPanel() {
-    const messages = historyFor(state.active);
+    const messages = state.current && canFull(state.current) ? historyFor(state.active) : [];
     ui.sessionList.innerHTML = messages.length
       ? messages.map((message) => `<div class="qa-q">${text(message.q)}</div><div class="qa-a">${text(message.a)}</div>`).join("")
       : '<div class="session-empty"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v4l3 3 1.4-1.4-2.4-2.4V8zM12 2a10 10 0 1 0 10 10h-2a8 8 0 1 1-8-8z"/></svg><span>暂无历史对话</span></div>';
@@ -764,6 +747,11 @@
 
   function renderPreview(doc) {
     const full = canFull(doc);
+    if (!full && !isTrial(doc)) {
+      ui.preview.innerHTML = '<div class="pv-page pv-paywall"><h4>暂未获得在线查看权限</h4><p>你可以在列表和检索结果中查看文档基本信息。</p></div>';
+      ui.preview.scrollTop = 0;
+      return;
+    }
     const chapters = full ? content : content.slice(0, 2);
     let html = `<div class="pv-page" id="pvpage-1"><h4>${text(doc.t)}</h4><div style="color:#98a4b5;font-size:11px;margin-bottom:10px">${text(doc.author)} · ${text(doc.date)}</div>${content[0].paras.map((paragraph) => `<p>${text(paragraph)}</p>`).join("")}<div class="pn">- 1 -</div></div>`;
     for (let i = 1; i < chapters.length; i += 1) {
@@ -780,12 +768,13 @@
   function resetQA() {
     const full = Boolean(state.current && canFull(state.current));
     ui.qaInput.disabled = !full;
+    ui.qaHistory.disabled = !full;
     const qaSend = document.querySelector('.qa-input [data-action=\'send-qa\']');
     if (qaSend) qaSend.disabled = !full;
     ui.qaInput.placeholder = full ? "针对本文档提问…" : "获得授权后可针对全文提问";
     ui.qaStream.innerHTML = full
       ? `<div class="qa-welcome">已加载《${text(state.current ? state.current.t : "本文档")}》全文<br>可就本文档内容提问，AI 将基于原文回答并标注出处</div>`
-      : `<div class="qa-welcome limited">《${text(state.current ? state.current.t : "本文档")}》为有限公开文档<br>当前仅可试读前 2 页，问答暂不可用</div>`;
+      : '<div class="qa-welcome limited">获得全文阅读权限后可针对本文档提问。</div>';
     ui.qaInput.value = "";
   }
 
@@ -798,7 +787,7 @@
 
   function askQuestion(question) {
     if (!state.current || !canFull(state.current)) {
-      showToast("有限公开文档获得全文授权后才可提问");
+      showToast("获得全文阅读权限后可针对本文档提问");
       return;
     }
     const docId = state.active;
@@ -811,7 +800,7 @@
     stream.scrollTop = stream.scrollHeight;
     window.setTimeout(() => {
       typing.remove();
-      if (state.active !== docId) return;
+      if (state.active !== docId || !canFull(state.current)) return;
       const reply = answerFor(question);
       const refs = reply.refs.map((pageNumber) => {
         const chapter = content[pageNumber - 1];
@@ -901,8 +890,6 @@
         });
         renderRights();
         break;
-      case "read-rights-doc": readRightsDoc(Number(element.dataset.docId), element); break;
-      case "download-rights-doc": downloadDocument({ id: Number(element.dataset.docId) }); break;
       case "open-doc": openDetail(Number(element.dataset.docId), element); break;
       case "page": goToPage(element.dataset.scope, element.dataset.page); break;
       case "close-viewer": closeViewer(); break;
@@ -997,11 +984,16 @@
       closeRights();
     }
   });
-  window.addEventListener("storage", (event) => {
-    if (event.key !== "baige.library.docs.v4") return;
+  function refreshReaderRights() {
     if (state.section === "rights") renderRights();
-    if (ui.viewer.classList.contains("show")) renderViewer();
-  });
+    else if (state.section === "sr") renderSearchResults();
+    else if (state.section === "list") renderList();
+    else renderHot();
+    if (ui.viewer.classList.contains("show")) {
+      renderViewer();
+      if (ui.vKw.value.trim()) renderViewerResults();
+    }
+  }
 
   const readerSelectors = [
     { section: ui.demoIdentity, dept: ui.dept, user: ui.user },
@@ -1029,10 +1021,7 @@
     syncReader();
     renderReaderSelectors();
     state.rightsPage = 1;
-    renderHot();
-    if (state.section === "rights") renderRights();
-    else if (state.section === "sr") renderSearchResults();
-    else if (state.section === "list") renderList();
+    refreshReaderRights();
   }
 
   function initReaderSelectors() {
@@ -1050,9 +1039,7 @@
   window.BaigeIamStore?.subscribe(() => {
     syncReader();
     renderReaderSelectors();
-    renderHot();
-    if (state.section === "rights") renderRights();
-    if (ui.viewer.classList.contains("show")) renderViewer();
+    refreshReaderRights();
   });
   syncReader();
   hydrate(ui.rights);
@@ -1063,13 +1050,5 @@
   renderHot();
   updateCategoryIndicator();
 
-  setInterval(() => {
-    const expired = store.purgeExpired();
-    if (state.section === "rights" && (expired || !ui.viewer.classList.contains("show"))) renderRights();
-    if (!expired) return;
-    if (state.section === "sr") renderSearchResults();
-    else if (state.section === "list") renderList();
-    else renderHot();
-    if (ui.viewer.classList.contains("show")) renderViewer();
-  }, 30000);
+  store.watchPermissionExpiry(refreshReaderRights);
 })();

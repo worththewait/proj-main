@@ -384,14 +384,14 @@ body.module-page[data-page="library"] { min-width: 0; }
 .library-rights .rights-table thead { border-block: 1px solid var(--line); color: var(--muted); background: color-mix(in srgb, var(--canvas) 70%, var(--surface)); }
 .library-rights .rights-table :is(th, td) { padding: 13px 18px; text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
 .library-rights .rights-table thead th { padding-block: 9px; font-size: 12px; font-weight: 600; }
-.library-rights .rights-table thead .rights-deadline { color: var(--ink); }
-.library-rights .rights-table thead th:nth-child(1) { width: 28%; }
-.library-rights .rights-table thead th:nth-child(2) { width: 11%; }
-.library-rights .rights-table thead th:nth-child(3),
-.library-rights .rights-table thead th:nth-child(4),
-.library-rights .rights-table thead th:nth-child(5) { width: 16%; }
-.library-rights .rights-table thead th:nth-child(6) { width: 13%; }
+.library-rights .rights-period-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; color: var(--ink); }
+.library-rights .rights-period-heading small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.library-rights .rights-table thead th:nth-child(1) { width: 36%; }
+.library-rights .rights-table thead th:nth-child(2) { width: 12%; }
+.library-rights .rights-table thead th:nth-child(3) { width: 34%; }
+.library-rights .rights-table thead th:nth-child(4) { width: 18%; }
 .library-rights .rights-table.is-history thead th:nth-child(1) { width: 32%; }
+.library-rights .rights-table.is-history thead th:nth-child(2) { width: 11%; }
 .library-rights .rights-table.is-history thead th:nth-child(3) { width: 23%; }
 .library-rights .rights-table.is-history thead th:nth-child(4) { width: 16%; }
 .library-rights .rights-table.is-history thead th:nth-child(5) { width: 18%; }
@@ -400,27 +400,22 @@ body.module-page[data-page="library"] { min-width: 0; }
 .library-rights .rights-doc-title { display: block; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.55; }
 .library-rights .rights-access-label { display: inline-block; padding: 2px 8px; border-radius: 5px; color: var(--text2); background: var(--canvas); font-size: 12px; white-space: nowrap; }
 .library-rights .rights-access-label.is-limited { color: var(--accent-hover); background: var(--accent-soft); }
-.library-rights .rights-line { display: flex; align-items: center; gap: 3px 6px; flex-wrap: wrap; min-height: 20px; }
-.library-rights .rights-line > span { white-space: nowrap; }
-.library-rights .rights-line + .rights-line { margin-top: 3px; }
 .library-rights .rights-meta { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; }
-.library-rights .rights-deadline-date { display: block; color: var(--ink); font-size: 16px; font-weight: 650; line-height: 1.35; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.library-rights .rights-period { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.library-rights .rights-period-scope { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.library-rights .rights-deadline-date { color: var(--ink); font-size: 15px; font-weight: 650; line-height: 1.35; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .library-rights .rights-deadline-status { font-weight: 500; }
-.library-rights .rights-deadline-note { display: block; margin-top: 3px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.library-rights .rights-deadline-note.is-soon { width: fit-content; padding: 1px 5px; border-radius: 4px; color: var(--pending); background: var(--pending-soft); font-weight: 550; }
+.library-rights .rights-deadline-note { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.library-rights .rights-deadline-note.is-soon { padding: 1px 5px; border-radius: 4px; color: var(--pending); background: var(--pending-soft); font-weight: 550; }
 .library-rights .rights-muted { color: var(--muted); }
 .library-rights .rights-history-item { line-height: 21px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .library-rights .rights-history-item + .rights-history-item { margin-top: 4px; }
-.library-rights .rights-actions button { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 2px 5px; margin-left: -5px; border: 0; border-radius: 5px; background: transparent; color: var(--text2); font-size: 13px; cursor: pointer; white-space: nowrap; }
-.library-rights .rights-actions button[data-action="read-rights-doc"] { color: var(--accent-hover); font-weight: 500; }
-.library-rights .rights-actions button:hover { color: var(--accent-hover); background: var(--accent-soft); }
-.library-rights .rights-actions .icon { width: 14px; height: 14px; }
 .library-rights .rights-footer { min-height: 42px; padding: 8px 18px; display: flex; align-items: center; justify-content: space-between; gap: 8px 18px; flex-wrap: wrap; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; }
 .library-rights .rights-footer .pager { margin: 0; }
 .library-rights .rights-empty { display: grid; align-content: center; justify-items: center; gap: 5px; min-height: 180px; padding: 22px; border-top: 1px solid var(--line); text-align: center; }
 .library-rights .rights-empty strong { font-size: 14px; font-weight: 600; }
 .library-rights .rights-empty p { margin: 0; color: var(--muted); font-size: 13px; }
-.library-page :is(.library-rights-back, .viewer-rights-meta button, .rights-tabs button, .rights-filters > select, .rights-search button, .rights-actions button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.library-page :is(.library-rights-back, .viewer-rights-meta button, .rights-tabs button, .rights-filters > select, .rights-search button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (max-width: 960px) {
   .library-rights .rights-table :is(th, td) { padding-inline: 12px; }
@@ -434,6 +429,7 @@ body.module-page[data-page="library"] { min-width: 0; }
 .library-page .v-back,
 .library-page .v-download,
 .library-page .kb-back { padding: 0; border: 0; background: transparent; color: inherit; }
+.library-page .v-download:disabled { color: var(--muted); cursor: default; text-decoration: none; }
 .library-page .cat-item { gap: 9px; width: 84px; }
 .library-page .tab { padding: 8px 16px; }
 .library-page .more { padding: 8px 0; }
