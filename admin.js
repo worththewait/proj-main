@@ -3,6 +3,8 @@
 
   const INTERFACE_SRC = "pages/interface-admin.html?embed=admin&v=20261109-diagram-tools";
   const views = {
+    "knowledge-industry": { src: "pages/knowledge-industry.html?embed=admin&v=20261125-knowledge", title: "行业知识库" },
+    "knowledge-department": { src: "pages/knowledge-department.html?embed=admin&v=20261125-dept", title: "部门知识库" },
     files: { src: "pages/library-admin.html?embed=admin&view=files&v=20261117-types", title: "文件管理" },
     perm: { src: "pages/library-admin.html?embed=admin&view=perm&v=20261117-types", title: "权限管理" },
     category: { src: "pages/library-category.html?embed=admin&v=20261117-assign", title: "分类归属" },

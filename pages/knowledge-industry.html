@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>行业知识库管理 · 后台系统</title>
+  <link rel="stylesheet" href="../styles.css?v=20261027-management">
+  <link rel="stylesheet" href="../knowledge-industry.css?v=20261125-knowledge">
+</head>
+<body class="module-page ki-page">
+  <main class="module-main">
+    <div class="content-scroll">
+      <div class="content-inner ki-admin">
+        <nav class="ki-crumbs" aria-label="当前位置">
+          <span>知识库管理</span><i>/</i><span>行业知识库</span>
+        </nav>
+
+        <header class="ki-head">
+          <h1>行业知识库管理</h1>
+          <div class="ki-tools">
+            <label class="ki-search">
+              <span class="ki-search-icon" data-icon="search" aria-hidden="true"></span>
+              <input id="kiKeyword" type="text" placeholder="搜索知识库名称" autocomplete="off">
+            </label>
+            <button class="secondary-button ki-btn" id="kiSmart" type="button">智能搜索</button>
+            <button class="primary-button ki-btn ki-new" id="kiNew" type="button">
+              <span class="ki-plus" aria-hidden="true">+</span>新建知识库
+            </button>
+          </div>
+        </header>
+
+        <div class="ki-tabs" role="tablist" aria-label="知识库范围">
+          <button class="ki-tab is-active" type="button" role="tab" aria-selected="true" data-filter="all">全部</button>
+          <button class="ki-tab" type="button" role="tab" aria-selected="false" data-filter="mine">我创建的</button>
+        </div>
+
+        <section class="ki-grid" id="kiGrid" aria-label="知识库列表"></section>
+
+        <div class="ki-empty" id="kiEmpty" hidden>
+          <strong>没有找到相关知识库</strong>
+          <p>换个名称试试，或清空搜索条件。</p>
+        </div>
+
+        <footer class="ki-foot">
+          <span class="ki-total" id="kiTotal"></span>
+          <div class="ki-pager">
+            <button class="ki-page" id="kiPrev" type="button" aria-label="上一页">‹</button>
+            <button class="ki-page is-active" id="kiPageNo" type="button" aria-current="page">1</button>
+            <button class="ki-page" id="kiNext" type="button" aria-label="下一页">›</button>
+            <select class="ki-size" id="kiSize" aria-label="每页条数">
+              <option value="12">12 / 页</option>
+              <option value="24">24 / 页</option>
+              <option value="48">48 / 页</option>
+            </select>
+          </div>
+        </footer>
+      </div>
+    </div>
+  </main>
+
+  <div class="ki-mask" id="kiMask" hidden></div>
+
+  <form class="ki-modal" id="kiModal" role="dialog" aria-modal="true" aria-labelledby="kiModalTitle" novalidate hidden>
+    <header class="ki-modal-head">
+      <h2 id="kiModalTitle">新建知识库</h2>
+      <button class="ki-close" type="button" id="kiClose" aria-label="关闭">×</button>
+    </header>
+    <div class="ki-modal-body">
+      <label class="ki-field">
+        <span>知识库名称<b>*</b></span>
+        <input class="ki-input" id="kiName" type="text" maxlength="30" placeholder="请输入知识库名称" autocomplete="off">
+      </label>
+      <label class="ki-field ki-field-desc">
+        <span>知识库描述</span>
+        <textarea class="ki-input ki-textarea" id="kiDesc" maxlength="200" placeholder="简要说明这个知识库收录什么内容"></textarea>
+        <em class="ki-count" id="kiCount">0 / 200</em>
+      </label>
+      <p class="ki-error" id="kiError" role="alert"></p>
+    </div>
+    <footer class="ki-modal-foot">
+      <button class="secondary-button" type="button" id="kiCancel">取消</button>
+      <button class="primary-button" type="submit" id="kiSave">创建</button>
+    </footer>
+  </form>
+
+  <div class="ki-menu" id="kiMenu" role="menu" hidden>
+    <button type="button" role="menuitem" data-menu="rename">重命名</button>
+    <button type="button" role="menuitem" data-menu="delete" class="is-danger">删除</button>
+  </div>
+
+  <div class="ki-toast" id="kiToast" role="status" hidden></div>
+
+  <script src="../src/ui.js?v=20261109-diagram-tools"></script>
+  <script src="../src/knowledge-industry-store.js?v=20261125-knowledge"></script>
+  <script src="../src/knowledge-industry.js?v=20261125-knowledge"></script>
+</body>
+</html>

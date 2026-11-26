@@ -71,7 +71,8 @@ test('import records are the landing view and selected packages automatically im
   assert.equal(task.state, 'partial');
   assert.deepEqual(task.files.reduce((counts, f) => { counts[f.state] = (counts[f.state] || 0) + 1; return counts; }, {}),
     { success: 16, skipped: 4, failed: 8 });
-  assert.equal(task.missingGrants, 23);
+  assert.equal(task.missingGrants, undefined);
+  assert.equal(task.unmatchedPeople, undefined);
   assert(task.restoredPeople.every((p) => p.scope.includes('已有文档')));
   assert(task.files.some((f) => f.kind === 'library' && f.accessMode));
   assert.equal(task.inputText, null);

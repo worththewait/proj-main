@@ -76,6 +76,10 @@
   margin-top: 2px;
   font-size: 12px;
 }
+.transfer-history-table .transfer-history-file-reason {
+  display: inline;
+  margin: 0 0 0 4px;
+}
 .transfer-history-file-copy {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -184,39 +188,55 @@
   margin: 14px 0 8px;
 }
 .transfer-history-detail-heading h3 { font-size: 15px; }
-.transfer-history-unmatched, .transfer-history-new-libraries { margin-top: 14px; }
+.transfer-history-new-libraries { margin-top: 14px; }
 .transfer-history-new-libraries summary { color: var(--ink); cursor: pointer; font-weight: 600; }
 .transfer-history-new-libraries ul { margin: 4px 0 0; padding-left: 20px; font-size: 13px; }
-.transfer-history-unmatched h3 { color: var(--pending); }
-.transfer-history-unmatched summary { cursor: pointer; color: var(--pending); font-size: 13px; font-weight: 600; }
-.transfer-history-unmatched ul { list-style: none; margin: 4px 0 0; padding: 0; }
-.transfer-history-unmatched li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-.transfer-history-unmatched strong { color: var(--ink); }
 .transfer-history-file-table { min-width: 520px; }
-.transfer-history-file-table thead th:nth-child(1) { width: 34%; }
-.transfer-history-file-table thead th:nth-child(2) { width: 39%; }
-.transfer-history-file-table.is-export thead th:first-child { width: 62%; }
+.transfer-history-file-table thead th:last-child { width: 220px; }
 .transfer-history-file-table td { vertical-align: top; }
-.transfer-history-owner th {
+.transfer-history-kind th {
   background: var(--surface-subtle);
+  font-weight: 700;
+}
+.transfer-history-kind .transfer-history-group-toggle > span { font-size: 14px; }
+.transfer-history-owner th {
+  background: var(--canvas);
   font-weight: 600;
 }
 .transfer-history-destination th { padding-block: 6px; color: var(--ink); }
-.transfer-history-destination th .icon { width: 15px; height: 15px; margin-right: 6px; color: var(--muted); }
-.transfer-history-file-table :is(.transfer-history-owner, .transfer-history-destination) th small {
-  display: inline-block;
-  margin: 0 0 0 8px;
+.transfer-history-group-toggle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.transfer-history-group-toggle .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--muted);
+}
+.transfer-history-group-toggle > .icon:first-child { transition: transform 0.15s ease; }
+.transfer-history-group-toggle[aria-expanded="true"] > .icon:first-child { transform: rotate(90deg); }
+.transfer-history-group-toggle small {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--muted);
+  font-size: 12px;
   font-weight: 400;
 }
+.transfer-history-group-toggle:hover > span { text-decoration: underline; }
+.transfer-history-file-table tr[hidden] { display: none !important; }
+.transfer-history-file-actions { display: flex; align-items: center; gap: 8px; }
+.transfer-history-file > td:first-child { padding-left: 30px; }
 @media (max-width: 680px) {
   .transfer-history-toolbar { align-items: stretch; }
   .transfer-history-search { flex-basis: 100%; }
@@ -252,7 +272,9 @@
     font-size: 12px;
   }
   .transfer-history-table .transfer-history-empty { padding: 16px 0; }
-  .transfer-history-file-table :is(.transfer-history-owner, .transfer-history-destination) { display: block; padding: 0; }
-  .transfer-history-owner { background: var(--surface-subtle); }
-  .transfer-history-file-table :is(.transfer-history-owner, .transfer-history-destination) th { border: 0; padding: 8px 12px; }
+  .transfer-history-file-table :is(.transfer-history-kind, .transfer-history-owner, .transfer-history-destination) { display: block; padding: 0; }
+  .transfer-history-kind { background: var(--surface-subtle); }
+  .transfer-history-owner { background: var(--canvas); }
+  .transfer-history-file-table :is(.transfer-history-kind, .transfer-history-owner, .transfer-history-destination) th { border: 0; padding: 8px 12px; }
+  .transfer-history-file > td:first-child { padding-left: 0; }
 }

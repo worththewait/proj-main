@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>部门知识库管理 · 后台系统</title>
+  <link rel="stylesheet" href="../styles.css?v=20261027-management">
+  <link rel="stylesheet" href="../knowledge-industry.css?v=20261125-knowledge">
+  <link rel="stylesheet" href="../knowledge-department.css?v=20261125-dept">
+</head>
+<body class="module-page kd-page">
+  <main class="module-main">
+    <div class="content-scroll">
+      <div class="content-inner ki-admin kd-admin">
+        <nav class="ki-crumbs" aria-label="当前位置">
+          <span>知识库管理</span><i>/</i><span>部门知识库</span>
+        </nav>
+
+        <header class="ki-head">
+          <h1>部门知识库管理</h1>
+          <div class="ki-tools">
+            <label class="ki-search">
+              <span class="ki-search-icon" data-icon="search" aria-hidden="true"></span>
+              <input id="kdKeyword" type="text" placeholder="搜索知识库名称" autocomplete="off">
+            </label>
+            <button class="secondary-button ki-btn" id="kdSmart" type="button">智能搜索</button>
+
+            <div class="kd-filter" id="kdFilter">
+              <button class="kd-filter-btn" id="kdFilterBtn" type="button" aria-haspopup="true" aria-expanded="false">
+                <span id="kdFilterLabel">全部部门</span>
+                <svg class="kd-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <div class="kd-filter-panel" id="kdFilterPanel" hidden>
+                <label class="kd-org-row">
+                  <input type="checkbox" id="kdOrgAll" checked>
+                  <span>中国船舶综合经济技术研究院</span>
+                </label>
+                <div class="kd-dept-rows" id="kdDeptRows"></div>
+              </div>
+            </div>
+
+            <button class="secondary-button ki-btn" id="kdCollapseAll" type="button">全部收起</button>
+            <button class="primary-button ki-btn ki-new" id="kdNew" type="button">
+              <span class="ki-plus" aria-hidden="true">+</span>新建知识库
+            </button>
+          </div>
+        </header>
+
+        <section class="kd-groups" id="kdGroups" aria-label="部门知识库列表"></section>
+
+        <div class="ki-empty" id="kdEmpty" hidden>
+          <strong>没有找到相关知识库</strong>
+          <p>换个名称或部门试试，或清空筛选条件。</p>
+        </div>
+
+        <footer class="ki-foot">
+          <span class="ki-total" id="kdTotal"></span>
+        </footer>
+      </div>
+    </div>
+  </main>
+
+  <div class="ki-mask" id="kdMask" hidden></div>
+
+  <form class="ki-modal kd-modal" id="kdModal" role="dialog" aria-modal="true" aria-labelledby="kdModalTitle" novalidate hidden>
+    <header class="ki-modal-head">
+      <h2 id="kdModalTitle">新建知识库</h2>
+      <button class="ki-close" type="button" id="kdClose" aria-label="关闭">×</button>
+    </header>
+    <div class="ki-modal-body">
+      <label class="ki-field">
+        <span>所属部门<b>*</b></span>
+        <select class="ki-input kd-select" id="kdDept">
+          <option value="">请选择部门</option>
+        </select>
+      </label>
+      <label class="ki-field">
+        <span>知识库名称<b>*</b></span>
+        <input class="ki-input" id="kdName" type="text" maxlength="30" placeholder="请输入知识库名称" autocomplete="off">
+      </label>
+      <label class="ki-field ki-field-desc">
+        <span>知识库描述<b>*</b></span>
+        <textarea class="ki-input ki-textarea" id="kdDesc" maxlength="200" placeholder="请输入知识库描述"></textarea>
+        <em class="ki-count" id="kdCount">0 / 200</em>
+      </label>
+      <div class="ki-field">
+        <span>选择图标</span>
+        <div class="kd-icons" id="kdIcons" role="radiogroup" aria-label="知识库图标"></div>
+      </div>
+      <p class="ki-error" id="kdError" role="alert"></p>
+    </div>
+    <footer class="ki-modal-foot">
+      <button class="secondary-button" type="button" id="kdCancel">取消</button>
+      <button class="primary-button" type="submit" id="kdSave">确定</button>
+    </footer>
+  </form>
+
+  <form class="ki-modal kd-qa-modal" id="kdQaModal" role="dialog" aria-modal="true" aria-labelledby="kdQaTitle" novalidate hidden>
+    <header class="ki-modal-head">
+      <h2 id="kdQaTitle">问答权限</h2>
+      <button class="ki-close" type="button" id="kdQaClose" aria-label="关闭">×</button>
+    </header>
+    <div class="ki-modal-body">
+      <div class="kd-qa-row">
+        <span class="kd-qa-label">授权方式：</span>
+        <label class="kd-radio"><input type="radio" name="kdQaScope" value="all" checked><span>全部人员</span></label>
+        <label class="kd-radio"><input type="radio" name="kdQaScope" value="part"><span>部分人员</span></label>
+      </div>
+
+      <div class="kd-scope" id="kdScope" hidden>
+        <button class="kd-scope-trigger" id="kdScopeTrigger" type="button" aria-expanded="false">
+          <span id="kdScopeLabel">请选择授权范围</span>
+          <svg class="kd-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="kd-scope-panel" id="kdScopePanel" hidden>
+          <div class="kd-scope-head">
+            <div class="kd-scope-tabs" role="tablist">
+              <button class="kd-scope-tab is-active" type="button" role="tab" aria-selected="true" data-scope-tab="person">人员</button>
+              <button class="kd-scope-tab" type="button" role="tab" aria-selected="false" data-scope-tab="dept">部门</button>
+            </div>
+            <button class="kd-clear" id="kdScopeClear" type="button">清空</button>
+          </div>
+          <div class="kd-scope-list" id="kdScopeList"></div>
+        </div>
+        <div class="kd-chips" id="kdChips"></div>
+      </div>
+      <p class="ki-error" id="kdQaError" role="alert"></p>
+    </div>
+    <footer class="ki-modal-foot">
+      <button class="secondary-button" type="button" id="kdQaCancel">取消</button>
+      <button class="primary-button" type="submit" id="kdQaSave">确定</button>
+    </footer>
+  </form>
+
+  <div class="ki-menu" id="kdMenu" role="menu" hidden>
+    <button type="button" role="menuitem" data-menu="rename">重命名</button>
+    <button type="button" role="menuitem" data-menu="delete" class="is-danger">删除</button>
+  </div>
+
+  <div class="ki-toast" id="kdToast" role="status" hidden></div>
+
+  <script src="../src/ui.js?v=20261109-diagram-tools"></script>
+  <script src="../src/knowledge-department-store.js?v=20261125-dept"></script>
+  <script src="../src/knowledge-department.js?v=20261125-dept"></script>
+</body>
+</html>
