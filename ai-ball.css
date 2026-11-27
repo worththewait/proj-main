@@ -21,6 +21,7 @@
 .qb-ball:active, .qb-ball.is-dragging { cursor: grabbing; transition: none; }
 .qb-ball svg { width: 24px; height: 24px; fill: currentColor; pointer-events: none; }
 .qb-ball:focus-visible { outline: 3px solid rgba(31, 94, 255, .3); outline-offset: 3px; }
+.qb-ball[hidden] { display: none; }
 
 .qb-panel {
   position: fixed;
@@ -64,7 +65,8 @@
 .qb-item[data-tone="purple"] .qb-ic { background: #f1eeff; color: #6b55ee; }
 .qb-item[data-tone="teal"] .qb-ic { background: #e9f7f6; color: #188e99; }
 .qb-item .qb-ic svg { width: 19px; height: 19px; fill: currentColor; }
-.qb-item span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.qb-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.qb-item-status { color: #8c5b08; font-size: 11px; line-height: 1.3; }
 .qb-empty { padding: 18px 8px; color: #7a869c; font-size: 12px; text-align: center; }
 
 .qb-qa {

@@ -267,6 +267,7 @@
   function renderRoleUsers() {
     const role = store.roles().find((item) => item.id === usersRoleId);
     if (!role) return;
+    $("iamAddRoleUsers").textContent = store.isRoleApprovalEnabled() ? "申请添加用户" : "添加用户";
     const all = filteredAssignedUsers(role);
     const pageUsers = membersPager.slice(all);
     $("iamRoleUsersRows").innerHTML = pageUsers.length ? pageUsers.map((user) => {
@@ -329,8 +330,10 @@
     const selectable = blocked ? [] : pageUsers.filter(user => !pendingForUser.has(user.id));
     const pendingSelection = [...addUsersSelected].map(id => pendingForUser.get(id)?.[0]).find(Boolean);
     $("iamAddUsersInfo").textContent = addUsersSelected.size
-      ? `已选择 ${addUsersSelected.size} 人。审核通过后加入正式成员。`
-      : "选择用户并提交申请。审核通过后加入正式成员。";
+      ? `已选择 ${addUsersSelected.size} 人。${store.isRoleApprovalEnabled() ? "审核通过后加入正式成员。" : "保存后加入正式成员。"}`
+      : store.isRoleApprovalEnabled() ? "选择用户并提交申请。审核通过后加入正式成员。" : "选择用户并保存，加入正式成员。";
+    $("iamAddUsersReasonField").hidden = !store.isRoleApprovalEnabled();
+    $("iamAddUsersSave").textContent = store.isRoleApprovalEnabled() ? "提交审核" : "保存";
     $("iamAddUsersInfo").hidden = Boolean(roleChange);
     showRoleChangeNotice($("iamAddUsersChange"), roleChange);
     $("iamAddUsersRows").innerHTML = pageUsers.length ? pageUsers.map((user) => {
@@ -350,7 +353,7 @@
       $("iamAddUsersFeedback").textContent = "";
     }
   }
-  function revokeUsers(userIds) {
+  async function revokeUsers(userIds) {
     const role = store.roles().find(item => item.id === usersRoleId);
     if (!role || !userIds.length) return;
     const pendingForUser = pendingItemsBy("userId");
@@ -361,6 +364,18 @@
       return;
     }
     const remove = userIds.map(userId => ({ userId, roleId: role.id }));
+    if (!store.isRoleApprovalEnabled()) {
+      try {
+        await store.withWriteLock(() => store.requestMembership({ remove, source: "角色管理 · 撤销授权" }));
+        userIds.forEach(userId => usersSelected.delete(userId));
+        renderRoleUsers();
+        $("iamRoleUsersFeedback").classList.remove("is-error");
+        $("iamRoleUsersFeedback").textContent = "角色授权已撤销";
+      } catch (error) {
+        showRequestError($("iamRoleUsersFeedback"), error);
+      }
+      return;
+    }
     askPermissionChange({
       title: "申请撤销角色授权",
       summary: `审核通过后，${remove.length} 位用户将移除「${role.name}」角色。`,
@@ -513,7 +528,7 @@
     const role = store.roles().find((item) => item.id === usersRoleId);
     if (!role || !addUsersSelected.size) return;
     const reason = $("iamAddUsersReason").value.trim();
-    if (!reason) {
+    if (store.isRoleApprovalEnabled() && !reason) {
       $("iamAddUsersFeedback").textContent = "请填写申请原因。";
       $("iamAddUsersReason").focus();
       return;
@@ -526,7 +541,8 @@
       addUsersDialog.close();
       const feedback = $("iamRoleUsersFeedback");
       feedback.classList.remove("is-error");
-      feedback.innerHTML = requestLink(request.id, "授权申请已提交，查看申请");
+      if (request) feedback.innerHTML = requestLink(request.id, "授权申请已提交，查看申请");
+      else feedback.textContent = "用户已加入角色";
     } catch (error) {
       renderAddUsers();
       showRequestError($("iamAddUsersFeedback"), error);

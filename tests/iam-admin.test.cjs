@@ -7,9 +7,10 @@ const vm = require("node:vm");
 const project = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(project, file), "utf8");
 
-function setup(storage = new Map(), locks) {
+function setup(storage = new Map(), locks, roleApproval = true, search = "") {
   const session = new Map();
   const window = {
+    location: { search },
     localStorage: {
       getItem: (key) => storage.get(key) ?? null,
       setItem: (key, value) => storage.set(key, String(value)),
@@ -21,13 +22,122 @@ function setup(storage = new Map(), locks) {
     },
     navigator: { locks },
   };
-  const context = { window, console };
+  const context = { window, console, URLSearchParams };
   vm.createContext(context);
   for (const file of ["src/data.js", "src/iam-menu-catalog.js", "src/iam-store.js"]) {
     vm.runInContext(read(file), context);
   }
-  return window.BaigeIamStore;
+  const store = window.BaigeIamStore;
+  if (roleApproval !== null) store.setRoleApprovalEnabled(roleApproval);
+  return store;
 }
+
+test("角色分配审批按明确内外网配置，外网默认关闭且直接维护双向关系", () => {
+  const storage = new Map();
+  const external = setup(storage, undefined, null);
+  const internal = setup(storage, undefined, null, "?environment=internal");
+  assert.equal(external.isRoleApprovalEnabled(), false);
+  assert.equal(internal.isRoleApprovalEnabled(), true);
+  internal.setRoleApprovalEnabled(false);
+  external.setRoleApprovalEnabled(true);
+  assert.equal(internal.isRoleApprovalEnabled(), false);
+  assert.equal(external.isRoleApprovalEnabled(), true);
+  external.setRoleApprovalEnabled(false);
+  const { user, request } = external.createUserWithRequest({ username: "direct", department: "技术部" }, [KNOWLEDGE]);
+  assert.equal(request, null);
+  assert.deepEqual([...user.roleIds], [KNOWLEDGE]);
+  assert.ok(external.roles().find(role => role.id === KNOWLEDGE).userIds.includes(user.id));
+  assert.equal(external.requestMembership({ add: [pair(user.id, TOOL)], remove: [pair(user.id)] }), null);
+  assert.deepEqual([...external.users().find(item => item.id === user.id).roleIds], [TOOL]);
+  assert.equal(external.roles().find(role => role.id === KNOWLEDGE).userIds.includes(user.id), false);
+  assert.equal(external.requests().length, 0);
+  assert.ok(JSON.parse(storage.get(external.KEY)).events.some(event => event.type === "membership-saved"));
+  assert.throws(() => external.requestMembership({ add: [pair(user.id, "missing")] }), /不存在/);
+  external.setRoleApprovalEnabled(true);
+  const pending = external.requestMembership({ remove: [pair(user.id, TOOL)], ...meta });
+  external.setRoleApprovalEnabled(false);
+  assert.throws(() => external.requestMembership({ remove: [pair(user.id, TOOL)] }), error => error.requestId === pending.id);
+  assert.deepEqual([...external.users().find(item => item.id === user.id).roleIds], [TOOL]);
+});
+
+test("注册共享事务原子写入组织与用户，失败不落盘且异步事务串行", async () => {
+  const storage = new Map();
+  const store = setup(storage, undefined, false);
+  const organization = { id: "org-demo", name: "演示企业", departments: [{ id: "dept-demo", name: "技术部" }] };
+  await store.registrationTransaction(value => {
+    value.registration.organizations.push(organization);
+    value.users.push({ id: "external-user", username: "external@example.test", email: "external@example.test",
+      nickname: "外网用户", department: "演示企业 / 技术部", organizationId: organization.id, departmentId: "dept-demo",
+      registrationId: "reg-demo", roleIds: [store.EXTERNAL_DEFAULT_ROLE_ID], status: "normal" });
+    value.roles.find(role => role.id === store.EXTERNAL_DEFAULT_ROLE_ID).userIds.push("external-user");
+  });
+  const cloned = store.registrationRead();
+  cloned.organizations[0].name = "不应影响原记录";
+  assert.equal(store.registrationRead().organizations[0].name, "演示企业");
+  const node = store.DEPARTMENT_TREE.find(node => node.organizationId === organization.id);
+  assert.equal(node.children[0].name, "技术部");
+  assert.equal(node.children[0].departmentName, "演示企业 / 技术部");
+  store.updateUser("external-user", { nickname: "更新昵称", department: "演示企业 / 技术部" });
+  assert.equal(store.users().find(user => user.id === "external-user").registrationId, "reg-demo");
+  assert.equal(store.users().find(user => user.id === "external-user").departmentId, "dept-demo");
+  const before = storage.get(store.KEY);
+  await assert.rejects(store.registrationTransaction(value => {
+    value.registration.organizations.length = 0;
+    value.users.length = 0;
+    throw new Error("回滚");
+  }), /回滚/);
+  assert.equal(storage.get(store.KEY), before);
+  await Promise.all([store.registrationTransaction(async value => {
+    await Promise.resolve();
+    value.registration.applications.push({ id: "first" });
+  }), store.registrationTransaction(value => value.registration.applications.push({ id: "second" }))]);
+  assert.deepEqual(Array.from(store.registrationRead().applications, item => item.id), ["first", "second"]);
+});
+
+test("外网基础角色迁移一次，后续停用与删除不会被读取覆盖", async () => {
+  const storage = new Map([["baige.iam.v1", JSON.stringify({ version: 1, users: [], roles: [], requests: [], events: [] })]]);
+  const store = setup(storage, undefined, null);
+  const id = store.EXTERNAL_DEFAULT_ROLE_ID;
+  assert.equal(id, "external-registrant");
+  assert.deepEqual([...store.roles()[0].menuPermissions], ["home"]);
+  await store.registrationTransaction(value => { value.roles.find(role => role.id === id).status = "disabled"; });
+  assert.equal(setup(storage, undefined, null).roles()[0].status, "disabled");
+  await store.registrationTransaction(value => { value.roles = value.roles.filter(role => role.id !== id); });
+  assert.equal(setup(storage, undefined, null).roles().some(role => role.id === id), false);
+});
+
+test("关闭角色审批后批量分配原子执行，角色待审守卫与生命周期审批继续生效", () => {
+  const store = setup(new Map(), undefined, false);
+  assert.throws(() => store.requestMembership({ add: [pair("u-wu"), pair("u-hou", "missing")] }), /不存在/);
+  assert.deepEqual([...store.effectiveMenus("u-wu")], []);
+  assert.equal(store.requestMembership({ add: [pair("u-wu"), pair("u-hou")] }), null);
+  assert.ok(store.roles().find(role => role.id === KNOWLEDGE).userIds.includes("u-wu"));
+  assert.ok(store.roles().find(role => role.id === KNOWLEDGE).userIds.includes("u-hou"));
+  const scope = store.changeRoleMenus(KNOWLEDGE, ["knowledge", "analysis"], meta);
+  assert.equal(scope.status, "pending");
+  assert.throws(() => store.requestMembership({ add: [pair("u-bin")] }), error => error.requestId === scope.id);
+  store.withdrawRequest(scope.id);
+  const lifecycle = store.requestLifecycle("user", "u-wu", "disable", meta);
+  assert.equal(lifecycle.status, "pending");
+  assert.equal(store.users().find(user => user.id === "u-wu").status, "normal");
+});
+
+test("外部同名部门保留限定归属，普通新建和移动部门写入稳定组织标识", async () => {
+  const store = setup(new Map(), undefined, false);
+  await store.registrationTransaction(value => {
+    value.registration.organizations.push(
+      { id: "org-a", name: "企业甲", departments: [{ id: "dept-a", name: "技术部" }] },
+      { id: "org-b", name: "企业乙", departments: [{ id: "dept-b", name: "技术部" }] },
+    );
+  });
+  const user = store.createUserWithRequest({ username: "qualified", department: "企业甲 / 技术部" }, [KNOWLEDGE]).user;
+  assert.equal(user.organizationId, "org-a");
+  assert.equal(user.departmentId, "dept-a");
+  store.updateUser(user.id, { department: "企业乙 / 技术部" });
+  assert.equal(store.users().find(item => item.id === user.id).departmentId, "dept-b");
+  store.updateUser(user.id, { department: "技术部" });
+  assert.equal(store.users().find(item => item.id === user.id).departmentId, undefined);
+});
 
 test("IAM store seeds records, edits profiles directly and routes account and role lifecycle changes through approval", () => {
   const store = setup();
@@ -90,7 +200,7 @@ test("无角色账号启停立即生效，保留操作记录，删除仍走审�
   assert.equal(current().status, "normal");
   assert.equal(current().stateRevision, 2);
   assert.equal(store.requests().length, 0);
-  const events = JSON.parse(storage.get(store.KEY)).events;
+  const events = JSON.parse(storage.get(store.KEY)).events.filter(event => event.type === "user-status-saved");
   assert.deepEqual(events.map(event => [event.userId, event.previousStatus, event.nextStatus, event.actor.id]), [
     [userId, "normal", "disabled", "iam-admin"], [userId, "disabled", "normal", "iam-admin"],
   ]);
@@ -372,7 +482,7 @@ test("空角色可直接保存菜单，旧分配单失效且首次分配须按�
   assert.equal(store.requests().length, 2);
   assert.equal(store.requests().find((item) => item.id === pending.id).status, "invalid");
   assert.equal(store.requests().find((item) => item.id === legacy.id).status, "invalid");
-  const event = JSON.parse(storage.get(store.KEY)).events[0];
+  const event = JSON.parse(storage.get(store.KEY)).events.find(event => event.type === "role-menus-saved");
   assert.equal(event.actor.id, "iam-admin");
   assert.equal(event.roleId, role.id);
   assert.deepEqual(event.previousMenus, []);
@@ -747,13 +857,14 @@ test("旧版记录保留正式角色关系，写入队列不会以切换后的�
     run = () => resolve(Promise.resolve().then(callback));
   }) };
   const store = setup(storage, locks);
+  const originalStored = storage.get(store.KEY);
   assert.deepEqual([...store.effectiveMenus("u-old")], ["knowledge"]);
   assert.equal(store.requests().length, 0);
   const pending = store.withWriteLock(() => store.actor().kind);
   reviewer(store);
   run();
   await assert.rejects(pending, /身份已切换/);
-  assert.equal(storage.get(store.KEY), JSON.stringify(raw));
+  assert.equal(storage.get(store.KEY), originalStored);
 });
 
 test("user and role admin pages are wired into back office navigation", () => {

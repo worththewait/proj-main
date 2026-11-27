@@ -58,6 +58,7 @@
 - [共享访问控制](modules/access-control.md) — 菜单策略、有效授权、默认账号与角色账号、菜单树和 iframe 传递。
 - [普通功能开通](modules/function-access.md) — 首页和侧栏开通申请、个人权限中心、后台 `access` 权限审核。
 - [用户管理](modules/user-administration.md) — `users`、新增/编辑用户、分配角色、启停、账户预览。
+- [外网注册审核与组织归属](modules/registration-administration.md) — `registrations`、组织管理、默认角色、开通通知、外网三元审核开关。
 - [角色管理](modules/role-administration.md) — `roles`、菜单树、添加用户、涉及用户、空角色直存、审批中的分配限制。
 - [三元权限审批](modules/iam-approval.md) — `role-approval`、我的申请抽屉、审核员、变更前后、申请撤回、快照与操作约束。
 

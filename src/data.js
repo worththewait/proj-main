@@ -13,7 +13,7 @@ const tools = [
  {name:"流程图生成",group:"研究辅助",icon:"flowchart",description:"将业务步骤和判断分支整理为清晰的流程图。"}
 ];
 const navigation = [
- {id:"home",file:"pages/home.html?v=20261109-diagram-tools",label:"首页",icon:"home"},
+ {id:"home",file:"pages/home.html?v=20261127-registration-access",label:"首页",icon:"home"},
  {id:"qa",file:"pages/qa.html?v=20261113-role-editor",label:"百舸问答",icon:"chat",children:["对话","智能问数"]},
  {id:"knowledge",file:"pages/knowledge.html?v=20261110-file-column-balance",label:"知识库",icon:"book"},
  {id:"writing",file:"pages/writing.html?v=20261110-file-column-balance",label:"百舸写作",icon:"pen"},
@@ -139,6 +139,11 @@ function accountFor(id) {
   return iam?.users().find(user => user.id === id) || null;
  } catch { return null; }
 }
+function externalAccount() {
+ if (previewUserId !== null || !accountUserId) return null;
+ const account = accountFor(accountUserId);
+ return account?.status === "normal" && account.registrationId ? account : null;
+}
 function roleCanOpen(item, child) {
  if (item.adminOnly) return false;
  try {
@@ -152,13 +157,13 @@ function roleCanOpen(item, child) {
   return child ? canOpenChild(child) : children.some(canOpenChild);
  } catch { return false; }
 }
-function applicationGrant(route, child = "") {
+function applicationGrant(route, child = "", applicantKey) {
  try {
   const raw = window.localStorage?.getItem("baige.permission.grants.v1");
   if (!raw) return false;
   const all = JSON.parse(raw);
-  const email = window.BaigeAccountProfile?.email || window.localStorage?.getItem("baige.account.email") || "admin@cimtec.net.cn";
-  return Boolean(all?.[email]?.[`${route}:${child || ""}`]);
+  const applicant = applicantKey || window.BaigeAccountProfile?.email || window.localStorage?.getItem("baige.account.email") || "admin@cimtec.net.cn";
+  return Boolean(all?.[applicant]?.[`${route}:${child || ""}`]);
  } catch { return false; }
 }
 function baseCanOpen(id, child = "") {
@@ -172,7 +177,15 @@ function canOpen(id, child = "") {
  if (!item || permissions.routes[id] === false) return false;
  const names = childNames(id);
  if (child && !names.includes(child)) return false;
- if (roleUserId !== null) return roleCanOpen(item, child);
+ if (roleUserId !== null) {
+  if (roleCanOpen(item, child)) return true;
+  const account = externalAccount();
+  if (!account || item.adminOnly) return false;
+  const applicant = `iam:${account.id}`;
+  if (item.subnav === false && applicationGrant(id, "", applicant)) return true;
+  if (child || !names.length) return applicationGrant(id, child, applicant);
+  return names.some(name => applicationGrant(id, name, applicant));
+ }
  return applicationGrant(id, child) || baseCanOpen(id, child);
 }
 function accessSummary(id) {
@@ -185,6 +198,8 @@ window.BaigeData = Object.freeze({navigation,tools,knowledgeScopes,knowledgeBase
 function setFrameMenus(keys) { frameMenus = new Set(keys); }
 window.BaigePermissions = Object.freeze({
  canOpen, baseCanOpen, childNames, summary: accessSummary, previewUserId, accountUserId,
- accountSessionKey, roleQuery, accountFor, setFrameMenus
+ accountSessionKey, roleQuery, accountFor, setFrameMenus,
+ get externalAccount() { return externalAccount(); },
+ get canApplyForFeatures() { return roleUserId === null || Boolean(externalAccount()); },
 });
 })();

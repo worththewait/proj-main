@@ -296,6 +296,7 @@ body.lg-page {
 
 .lg-error { margin: 0; color: #e0403f; font-size: 12px; line-height: 1.45; }
 .lg-error:empty { display: none; }
+.lg-notice { margin: 0; padding: 10px 12px; border-radius: 8px; background: #edf2fb; color: #1d3d7a; font-size: 12px; line-height: 1.6; }
 .lg-hint { margin: 0; color: #9aa4b4; font-size: 11.5px; line-height: 1.5; }
 
 .lg-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 2px; }

@@ -587,7 +587,7 @@ body.module-page { min-width: 900px; height: 100dvh; overflow: hidden; }
 /* 桌面导航折叠。 */
 .sidebar-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
 .sidebar-collapsed .sidebar { padding: 14px 8px 0; }
-.sidebar-collapsed .workspace, .sidebar-collapsed .nav-label, .sidebar-collapsed .nav-chevron, .sidebar-collapsed .nav-section-label, .sidebar-collapsed .subnav, .sidebar-collapsed .sidebar-footer > span { display: none; }
+.sidebar-collapsed .workspace, .sidebar-collapsed .nav-label, .sidebar-collapsed .nav-chevron, .sidebar-collapsed .nav-section-label, .sidebar-collapsed .subnav, .sidebar-collapsed .subnav-access, .sidebar-collapsed .sidebar-footer > span { display: none; }
 .sidebar-collapsed .nav-item, .sidebar-collapsed .sidebar-footer { justify-content: center; }
 @media (min-width: 1600px) {
   .content-inner { padding-top: 44px; }

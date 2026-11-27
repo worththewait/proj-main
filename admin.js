@@ -14,9 +14,11 @@
     consult: { src: "pages/consult-admin.html?embed=admin&v=20261111-consult", title: "留言咨询" },
     interface: { src: INTERFACE_SRC, title: "界面管理" },
     users: { src: "pages/user-admin.html?embed=admin&v=20261114-pagination", title: "用户管理" },
+    registrations: { src: "pages/registration-admin.html?embed=admin&view=requests", title: "注册申请" },
+    "registration-organizations": { src: "pages/registration-admin.html?embed=admin&view=organizations", title: "组织管理" },
     roles: { src: "pages/role-admin.html?embed=admin&v=20261116-role-simple", title: "角色管理" },
     "role-approval": { src: "pages/role-approval.html?embed=admin&v=20261116-role-simple", title: "角色授权审核" },
-    access: { src: "pages/permission-review.html?embed=admin&v=20261114-pagination", title: "权限审核" },
+    access: { src: "pages/permission-review.html?embed=admin&v=20261127-registration-access", title: "权限审核" },
   };
   // 旧的 #features / #settings 仍可用，落到界面管理的对应页签。
   const legacyViews = {
@@ -27,6 +29,9 @@
   const nav = document.querySelector("#adminNav");
   const frame = document.querySelector("#adminFrame");
   const actorSelect = document.querySelector("#iamActor");
+  const approvalControl = document.querySelector("#iamApprovalControl");
+  const approvalSwitch = document.querySelector("#iamRoleApproval");
+  const approvalStatus = document.querySelector("#iamApprovalStatus");
   const iam = window.BaigeIamStore;
   const buttons = [...nav.querySelectorAll("[data-admin-view]")];
   let activeView = "";
@@ -40,11 +45,24 @@
 
   const known = (value) => Object.hasOwn(views, value) || Object.hasOwn(legacyViews, value);
 
-  function viewFromHash() {
+  function renderFromHash() {
     try {
-      const value = decodeURIComponent(location.hash.replace(/^#/, ""));
-      return known(value) ? value : "files";
-    } catch { return "files"; }
+      const [name, query] = location.hash.slice(1).split("?");
+      const view = decodeURIComponent(name);
+      const request = new URLSearchParams(query).get("request") || new URLSearchParams(location.search).get("request") || "";
+      render(view, false, request);
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      render("files", false);
+    }
+  }
+
+  function showApprovalSetting() {
+    if (!approvalControl) return;
+    const enabled = iam.isRoleApprovalEnabled();
+    approvalControl.hidden = iam.actor().kind !== "admin";
+    approvalSwitch.checked = enabled;
+    approvalStatus.textContent = enabled ? "开启" : "关闭";
   }
 
   function render(view, updateHistory, requestId = "") {
@@ -57,16 +75,20 @@
     const entry = views[next] || legacyViews[next];
     const navKey = Object.hasOwn(views, next) ? next : "interface";
     actorSelect.value = iam.actor().id;
+    showApprovalSetting();
     const title = entry.title;
-    document.body.classList.toggle("admin-responsive-view", ["users", "roles", "role-approval", "transfer"].includes(next));
+    document.body.classList.toggle("admin-responsive-view", ["users", "roles", "role-approval", "transfer", "registrations", "registration-organizations"].includes(next));
     document.title = `${title} · 后台系统 · 百舸数智平台`;
     frame.title = title;
     let src = entry.src;
-    if (next === "role-approval" && requestId) src += `&request=${encodeURIComponent(requestId)}`;
+    if (requestId && ["role-approval", "registrations", "registration-organizations"].includes(next)) src += `&request=${encodeURIComponent(requestId)}`;
     if (next === "category") src += `&actor=${encodeURIComponent(iam.actor().id)}&kind=${encodeURIComponent(iam.actor().kind)}&by=${encodeURIComponent(iam.actor().name)}`;
     if (next === "transfer") {
       const environment = new URLSearchParams(location.search).get("environment");
       if (environment === "internal" || environment === "external") src += `&environment=${environment}`;
+    }
+    if (["users", "roles"].includes(next) && new URLSearchParams(location.search).get("environment") === "internal") {
+      src += "&environment=internal";
     }
     if (frame.getAttribute("src") !== src) frame.src = src;
     buttons.forEach((button) => {
@@ -92,6 +114,19 @@
     iam.setActor(actorSelect.value);
     render(iam.actor().kind === "reviewer" ? "role-approval" : requestsView, true);
   });
+  approvalSwitch?.addEventListener("change", async () => {
+    approvalSwitch.disabled = true;
+    try {
+      await iam.setRoleApprovalEnabled(approvalSwitch.checked);
+      showApprovalSetting();
+    } catch (error) {
+      showApprovalSetting();
+      approvalStatus.textContent = error.message;
+    } finally {
+      approvalSwitch.disabled = false;
+    }
+  });
+  iam.subscribe?.(showApprovalSetting);
 
   nav.addEventListener("click", (event) => {
     const button = event.target.closest("[data-admin-view]");
@@ -100,7 +135,7 @@
     button.focus();
   });
 
-  window.addEventListener("hashchange", () => render(viewFromHash(), false));
+  window.addEventListener("hashchange", renderFromHash);
   window.addEventListener("message", (event) => {
     const message = event.data;
     if (event.source !== frame.contentWindow || !message || typeof message !== "object") return;
@@ -122,5 +157,5 @@
     }
   });
 
-  render(viewFromHash(), false, new URLSearchParams(location.search).get("request") || "");
+  renderFromHash();
 })();

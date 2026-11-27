@@ -7,7 +7,7 @@ const project = path.join(__dirname, '..');
 const tinyImage = 'data:image/jpeg;base64,/9j/AA==';
 const script = path.join(project, 'src/pages/home-dashboard.js');
 
-function setup({stored = null, storageFails = false, granted = true, standalone = false, processImage, configStored, featureEntries} = {}) {
+function setup({stored = null, storageFails = false, granted = true, standalone = false, processImage, configStored, featureEntries, external = false, roleScoped = false} = {}) {
   assert.ok(fs.existsSync(script), '首页行为脚本尚未实现');
   const elements = new Map();
   class Element {
@@ -40,8 +40,9 @@ function setup({stored = null, storageFails = false, granted = true, standalone 
     scrollIntoView() {}
   }
   const ids = ['quickQuestionForm', 'quickQuestion', 'quickQuestionSend', 'quickQuestionFeedback', 'commonFunctions', 'dashboardIntroTitle', 'dashboardIntroDescription', 'customizeHomepage', 'homepageSettings', 'homepageSettingsForm', 'homepageIntroTitle', 'homepageIntroDescription', 'homepageCommonOptions', 'homepageSettingsFeedback', 'resetHomepageSettings', 'cancelHomepageSettings', 'closeHomepageSettings', 'saveHomepageSettings', 'homepageCommonCount', 'homepageSettingsStatus', 'homepageCardSettings'];
-  ids.push('commonFunctionTabs', 'customizeCarousel', 'homepageCarouselSettings', 'carouselSlideTitle');
+  ids.push('commonFunctionTabs', 'customizeCarousel', 'homepageCarouselSettings', 'carouselSlideTitle', 'quickSection');
   ids.forEach(id => elements.set(id, new Element(id)));
+  elements.get('quickQuestionForm').closest = selector => selector === '.home-quick-section' ? elements.get('quickSection') : null;
   elements.get('commonFunctionTabs').innerHTML = '<button data-home-tab="mine"></button><button data-home-tab="recommended"></button>';
   const document = new Element('document');
   document.querySelector = selector => elements.get(selector.slice(1)) || null;
@@ -55,6 +56,8 @@ function setup({stored = null, storageFails = false, granted = true, standalone 
     },
     BaigePage: {navigate: (...args) => navigations.push(args), onHomeSettings: callback => { openHomeSettings = callback; }, homeSettingsClosed() {settingsClosedMessages++; return !standalone;}},
     BaigeHomeAccess: {
+      roleScoped,
+      canApplyForFeatures: external || !roleScoped,
       canOpen: () => granted,
       status: () => granted ? 'granted' : 'locked',
       navigate: (...args) => accessCalls.push(args),
@@ -72,6 +75,7 @@ function setup({stored = null, storageFails = false, granted = true, standalone 
   if (configStored) storage.set("baige.home-config.v2", JSON.stringify(configStored));
   const context = vm.createContext({window, document, console});
   vm.runInContext(fs.readFileSync(path.join(project, 'src/data.js'), 'utf8'), context);
+  window.BaigePermissions = { ...window.BaigePermissions, externalAccount: external ? { id: "registered-test" } : null };
   vm.runInContext(fs.readFileSync(path.join(project, 'src/ui.js'), 'utf8'), context);
   const imageScript = path.join(project, 'src/home-card-images.js');
   if (fs.existsSync(imageScript)) vm.runInContext(fs.readFileSync(imageScript, 'utf8'), context);
@@ -108,6 +112,22 @@ test('managed icons refresh both my shortcuts and recommendations without changi
   tabs.emit('click',{target:tabs.querySelector('[data-home-tab="recommended"]')});
   assert.match(app.get('commonFunctions').innerHTML,/data-managed-icon="scan"/);
   assert.ok(app.get('commonFunctions').querySelectorAll('button[data-home-route]').some(item=>item.dataset.homeChild==='PPT生成'));
+});
+
+test("registered accounts keep ordinary shortcuts while denied quick questions open an access request", () => {
+  const app = setup({ granted: false, roleScoped: true, external: true });
+  assert.equal(app.get("commonFunctions").querySelectorAll("button[data-home-route]").length, 4);
+  assert.equal(app.get("quickSection").hidden, false);
+  assert.match(app.get("commonFunctions").innerHTML, /待申请/);
+  app.get("quickQuestion").value = "请总结船舶行业趋势";
+  app.get("quickQuestionForm").emit("submit");
+  assert.equal(app.navigations.length, 0);
+  assert.equal(app.accessCalls.length, 1);
+  assert.equal(app.accessCalls[0][0], "qa");
+  assert.equal(app.get("quickQuestion").value, "请总结船舶行业趋势");
+  const scoped = setup({ granted: false, roleScoped: true });
+  assert.equal(scoped.get("commonFunctions").querySelectorAll("button[data-home-route]").length, 0);
+  assert.equal(scoped.get("quickSection").hidden, true);
 });
 
 test('nonempty quick question sends trimmed text in navigation payload only', () => {

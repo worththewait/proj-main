@@ -19,8 +19,9 @@ function storage() {
   };
 }
 
-function loadStore(box) {
+function loadStore(box, policy) {
   const window = {
+    BaigePermissions: policy,
     localStorage: box.localStorage,
     addEventListener() {},
     dispatchEvent() {},
@@ -30,6 +31,97 @@ function loadStore(box) {
   vm.runInContext(read("src/permission-store.js"), context);
   return window.BaigePermissionStore;
 }
+
+test("external applicants use their actual IAM identity and isolate grants from matching legacy emails", () => {
+  const box = storage();
+  const user = { id: "registered-user", registrationId: "reg-1", nickname: "外网用户", username: "admin@cimtec.net.cn",
+    email: "admin@cimtec.net.cn", department: "演示企业 / 技术部", status: "normal" };
+  const store = loadStore(box, { externalAccount: user, canApplyForFeatures: true });
+  const applicant = store.currentApplicant();
+  assert.equal(applicant.accountId, user.id);
+  assert.equal(applicant.name, "外网用户");
+  assert.equal(applicant.email, user.email);
+  assert.equal(applicant.dept, user.department);
+  assert.equal(store.applicantKey(applicant), "iam:registered-user");
+  assert.equal(store.list(applicant).length, 0);
+  const item = { name: "智研通", route: "frontier", child: "智研通" };
+  const record = store.create({ name: "伪造", email: "someone@example.com" }, "外网功能申请", [item]);
+  assert.equal(record.applicant.accountId, user.id);
+  assert.equal(record.applicant.email, user.email);
+  assert.equal(store.hasPending(applicant, item.route, item.child), true);
+  assert.equal(store.hasPending(user.email, item.route, item.child), false);
+  const reviewer = loadStore(box);
+  reviewer.review(record.id, { "f:frontier:智研通": "approved" }, "同意");
+  const grants = JSON.parse(box.map.get(store.GRANTS_KEY));
+  assert.equal(grants["iam:registered-user"]["frontier:智研通"], true);
+  assert.equal(grants[user.email], undefined);
+  assert.equal(store.isGranted(applicant, "frontier", "智研通"), true);
+  assert.equal(store.isGranted(user.email, "frontier", "智研通"), false);
+  assert.equal(store.list(applicant).length, 1);
+  const reloaded = loadStore(box, { externalAccount: user, canApplyForFeatures: true });
+  assert.equal(reloaded.isGranted(reloaded.currentApplicant(), "frontier", "智研通"), true);
+  const other = loadStore(box, { externalAccount: { ...user, id: "other-user" }, canApplyForFeatures: true });
+  assert.equal(other.list(other.currentApplicant()).length, 0);
+  assert.equal(other.isGranted(other.currentApplicant(), "frontier", "智研通"), false);
+});
+
+test("external permission center fixes applicant, preselects missing functionality and reopens pending history", () => {
+  const box = storage();
+  box.localStorage.setItem("baige.permission.viewer", "limingyuan@cimtec.net.cn");
+  const policy = { externalAccount: { id: "registered-user", nickname: "注册用户", email: "user@example.test", department: "企业 / 技术部" },
+    canApplyForFeatures: true, roleQuery: true, canOpen: route => route === "knowledge" };
+  const store = loadStore(box, policy);
+  const controls = new Map();
+  const events = {};
+  const createNode = () => ({ innerHTML: "", textContent: "", value: "", hidden: false, style: {}, dataset: {},
+    setAttribute() {}, focus() {}, addEventListener() {} });
+  const dialog = {
+    ...createNode(), open: false,
+    querySelector(selector) {
+      if (selector === "#pcPerson" && !dialog.innerHTML.includes('id="pcPerson"')) return null;
+      if (!controls.has(selector)) controls.set(selector, createNode());
+      return controls.get(selector);
+    },
+    querySelectorAll(selector) {
+      return selector === "[data-pc-panel]" ? ["apply", "mine"].map(tab => {
+        const panel = dialog.querySelector(`panel-${tab}`);
+        panel.dataset.pcPanel = tab;
+        return panel;
+      }) : [];
+    },
+    addEventListener(type, callback) { events[type] = callback; },
+    showModal() { dialog.open = true; }, close() { dialog.open = false; },
+  };
+  const window = { BaigePermissions: policy, BaigePermissionStore: store, localStorage: box.localStorage,
+    BaigeAccountProfile: { name: "不应使用的演示管理员", email: "admin@cimtec.net.cn" },
+    BaigeUI: { escapeHtml: String, icon: () => "" }, BaigeData: { knowledgeDirectory: { departmentGroups: [] } },
+    BaigeFeatureConfig: { catalog: () => [
+      { id: "f:knowledge:", route: "knowledge", name: "知识库", description: "" },
+      { id: "f:analysis:", route: "analysis", name: "百舸分析", description: "" },
+    ] },
+  };
+  const document = { createElement: () => dialog, body: { append() {} } };
+  vm.runInNewContext(read("src/permission-center.js"), { window, document });
+  const center = window.BaigePermissionCenter;
+  center.open({ route: "analysis", child: "" });
+  assert.equal(dialog.querySelector("#pcPerson"), null);
+  assert.match(dialog.querySelector("#pcApplicant").innerHTML, /注册用户/);
+  assert.doesNotMatch(dialog.querySelector("#pcApplicant").innerHTML, /演示管理员/);
+  assert.match(dialog.querySelector("#pcFunctionList").innerHTML, /value="f:analysis:" checked/);
+  assert.match(dialog.querySelector("#pcFunctionList").innerHTML, /value="f:knowledge:"\s+disabled/);
+  dialog.querySelector("#pcReason").value = "项目需要";
+  events.click({ target: { closest: selector => selector === "[data-pc-submit]" ? {} : null } });
+  const request = store.list({ accountId: "registered-user" })[0];
+  assert.equal(request.applicant.email, "user@example.test");
+  assert.equal(request.items[0].route, "analysis");
+  center.open({ route: "analysis", child: "" });
+  assert.equal(dialog.querySelector("panel-mine").hidden, false);
+  assert.equal(dialog.querySelector("panel-apply").hidden, true);
+  assert.match(dialog.querySelector("#pcHistory").innerHTML, new RegExp(request.id));
+  center.open({ route: "smart-tools", child: "" });
+  assert.equal(dialog.querySelector("panel-apply").hidden, false);
+  assert.equal(dialog.querySelector("#pcFunctionCount").textContent, "已选 0 项");
+});
 
 test("permission applications seed, persist and create pending requests", () => {
   const box = storage();
@@ -92,11 +184,11 @@ test("permission center can switch between simulated people and their grants", (
   const html = read("src/permission-center.js");
   assert.match(html, /id="pcPerson"/);
   assert.match(html, /function switchViewer/);
-  assert.match(html, /store\.isGranted\(viewer\.email/);
+  assert.match(html, /store\.isGranted\(viewer,/);
   assert.match(html, /let activeTab = "mine"/);
   assert.match(html, /data-pc-apply/);
   assert.match(html, /data-pc-back/);
-  assert.match(html, /showTab\(requested \? "apply" : "mine"\)/);
+  assert.match(html, /showTab\(requested && !alreadyPending \? "apply" : "mine"\)/);
   assert.match(html, /function resultGroupsHtml/);
   assert.match(html, /pc-result-group/);
   assert.match(html, /pc-result-data-group/);

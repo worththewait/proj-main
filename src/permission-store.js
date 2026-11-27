@@ -37,6 +37,16 @@
     try { window.localStorage.setItem(key, JSON.stringify(value)); } catch { /* file:// */ }
   }
   function currentApplicant() {
+    const user = window.BaigePermissions?.externalAccount;
+    if (user) {
+      const iam = window.BaigeIamStore;
+      const roles = iam?.roles().filter(role => role.status === "normal" && user.roleIds?.includes(role.id)) || [];
+      return {
+        accountId: user.id, name: user.nickname || user.username, email: user.email || user.username,
+        organization: user.department || "", dept: user.department || "", phone: user.phone || "",
+        role: roles.map(role => role.name).join("、"),
+      };
+    }
     const profile = window.BaigeAccountProfile;
     if (!profile) return clone(CURRENT);
     return {
@@ -47,6 +57,10 @@
       organization: profile.organization || CURRENT.organization,
       dept: profile.dept || profile.organization || CURRENT.dept,
     };
+  }
+  function applicantKey(applicant) {
+    if (typeof applicant === "string") return applicant;
+    return applicant?.accountId ? `iam:${applicant.accountId}` : applicant?.email || "";
   }
   function statusOf(items) {
     if (!Array.isArray(items) || !items.length) return "pending";
@@ -136,12 +150,12 @@
   function grantsFor(requests) {
     const all = {};
     requests.forEach((request) => {
-      const email = request.applicant?.email;
-      if (!email) return;
+      const key = applicantKey(request.applicant);
+      if (!key) return;
       request.items.forEach((item) => {
         if (item.type !== "function" || item.status !== "approved") return;
-        if (!all[email]) all[email] = {};
-        all[email][`${item.route}:${item.child || ""}`] = true;
+        if (!all[key]) all[key] = {};
+        all[key][`${item.route}:${item.child || ""}`] = true;
       });
     });
     return all;
@@ -156,14 +170,17 @@
       window.dispatchEvent(new window.CustomEvent("baige:permission-store", { detail }));
     }
   }
-  function list(email = "") {
+  function list(applicant = "") {
     const requests = loadRequests().slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-    return email ? requests.filter((item) => item.applicant?.email === email) : requests;
+    const key = applicantKey(applicant);
+    return key ? requests.filter(item => applicantKey(item.applicant) === key) : requests;
   }
   function get(id) {
     return loadRequests().find((item) => item.id === id) || null;
   }
   function create(applicant, reason, items) {
+    if (window.BaigePermissions?.canApplyForFeatures === false) throw new Error("当前账号无法申请功能权限。");
+    if (window.BaigePermissions?.externalAccount) applicant = currentApplicant();
     const cleanReason = String(reason || "").trim();
     const cleanItems = (items || []).map((item) => normalizeItem(item, item.type)).filter((item) => item.name);
     if (!applicant?.email) throw new Error("申请人信息无效。");
@@ -207,15 +224,17 @@
     const person = PEOPLE.find((item) => item.email === email);
     return person ? { ...person } : null;
   }
-  function isGranted(email, route, child = "") {
-    if (!email) return false;
+  function isGranted(applicant, route, child = "") {
+    const key = applicantKey(applicant);
+    if (!key) return false;
     const grants = read(GRANTS_KEY, {});
-    return Boolean(grants?.[email]?.[`${route}:${child || ""}`]);
+    return Boolean(grants?.[key]?.[`${route}:${child || ""}`]);
   }
-  function hasPending(email, route, child = "") {
+  function hasPending(applicant, route, child = "") {
     const key = `${route}:${child || ""}`;
+    const identity = applicantKey(applicant);
     return loadRequests().some((request) =>
-      request.applicant?.email === email &&
+      applicantKey(request.applicant) === identity &&
       request.items.some((item) => item.type === "function" && item.key === `f:${key}` && item.status === "pending") &&
       request.status === "pending");
   }
@@ -238,7 +257,7 @@
 
   syncGrants(loadRequests());
   window.BaigePermissionStore = Object.freeze({
-    REQUESTS_KEY, GRANTS_KEY, STATUS_LABEL, currentApplicant,
+    REQUESTS_KEY, GRANTS_KEY, STATUS_LABEL, currentApplicant, applicantKey,
     people, applicantFor, isGranted,
     list, get, create, review, hasPending, subscribe, syncGrants, resetForDemo,
   });

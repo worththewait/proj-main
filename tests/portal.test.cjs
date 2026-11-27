@@ -18,9 +18,9 @@ test("门户首页具备顶栏、轮播、动态与平台入口", () => {
   ]) assert.ok(html.includes(token), token);
 });
 
-test("门户「控制台」指向控制台首页，轮播用内联示意而非图片", () => {
+test("门户「控制台」指向登录页，轮播用内联示意而非图片", () => {
   const html = read("portal.html");
-  assert.match(html, /class="portal-console" href="\.\/index\.html"/);
+  assert.match(html, /class="portal-console" href="\.\/login\.html"/);
   assert.match(html, /<svg class="portal-carousel-art"/);
   assert.doesNotMatch(html, /<img[^>]+portal-carousel/);
   const css = read("portal.css");

@@ -6,7 +6,7 @@
   if (!store || !management?.requireAdministrator()) return;
   const { goToRequest, requestLifecycle, requestLink, showRequestError, statusSwitch, pendingItemsBy, toast } = management;
   const { escapeHtml: escape, icon } = window.BaigeUI;
-  const tree = store.DEPARTMENT_TREE;
+  let tree = store.DEPARTMENT_TREE;
   const $ = (id) => document.getElementById(id);
   const dialog = $("iamUserDialog");
   const assignDialog = $("iamAssignDialog");
@@ -36,11 +36,11 @@
   }
   function descendantNames(node) {
     if (!node) return [];
-    return [node.name, ...(node.children || []).flatMap(descendantNames)];
+    return [node.departmentName || node.name, ...(node.children || []).flatMap(descendantNames)];
   }
   function flatDepartments(nodes = tree, result = []) {
     nodes.forEach((node) => {
-      if (node.id !== "root") result.push(node.name);
+      if (node.id !== "root" && (!node.organizationId || node.departmentId)) result.push(node.departmentName || node.name);
       flatDepartments(node.children || [], result);
     });
     return result;
@@ -66,7 +66,7 @@
     const scope = selectedDept ? descendantNames(findNode(tree, selectedDept)) : null;
     return store.users().filter((user) => {
       if (scope && !scope.includes(user.department)) return false;
-      if (filters.name && !`${user.username} ${user.nickname}`.toLowerCase().includes(filters.name.toLowerCase())) return false;
+      if (filters.name && !`${user.username} ${user.nickname} ${user.email || ""}`.toLowerCase().includes(filters.name.toLowerCase())) return false;
       if (filters.phone && !String(user.phone || "").includes(filters.phone)) return false;
       if (filters.status && user.status !== filters.status) return false;
       return true;
@@ -97,6 +97,7 @@
   }
   function userForm(user = {}) {
     const departments = flatDepartments();
+    if (user.department && !departments.includes(user.department)) departments.push(user.department);
     const roles = store.roles();
     const status = user.status === "disabled" ? "disabled" : "normal";
     const roleOptions = roles.filter(role => originalRoles.has(role.id) || !store.isProtectedRole(role.id));
@@ -198,12 +199,13 @@
         : `<button class="iam-user-role-placeholder" type="button" data-iam-role-placeholder>${disabled ? "账号停用后无法新增角色" : editingId ? "请选择角色" : "请至少选择一个角色"}</button>`);
     const { add, remove } = roleChanges(editingId, originalRoles, selectedRoles);
     const changed = Boolean(add.length || remove.length);
-    $("iamEditReasonField").hidden = !changed;
-    $("iamEditReason").required = changed;
+    const approval = store.isRoleApprovalEnabled();
+    $("iamEditReasonField").hidden = !changed || !approval;
+    $("iamEditReason").required = changed && approval;
     if (!changed) $("iamEditReason").value = "";
     $("iamUserSave").textContent = editingId
-      ? (changed ? "保存并提交审核" : "保存资料")
-      : "创建并提交审核";
+      ? (changed && approval ? "保存并提交审核" : "保存")
+      : approval ? "创建并提交审核" : "创建用户";
     $("iamUserSave").disabled = Boolean(pending && changed);
   }
   async function saveUser() {
@@ -227,7 +229,7 @@
       $("iamEditRoleToggle").focus();
       return;
     }
-    if ((add.length || remove.length) && !reason) {
+    if (store.isRoleApprovalEnabled() && (add.length || remove.length) && !reason) {
       $("iamUserFeedback").textContent = "请填写申请原因。";
       $("iamEditReason").focus();
       return;
@@ -251,7 +253,7 @@
         return store.saveUserEdit(userId, payload, { add, remove, originalRoles: before, source: "编辑用户", reason });
       });
       dialog.close();
-      toast(request ? "申请已提交，审核通过后生效" : userId ? "用户资料已保存" : "用户已创建", request);
+      toast(request ? "申请已提交，审核通过后生效" : userId ? (add.length || remove.length ? "用户资料和角色已保存" : "用户资料已保存") : "用户已创建", request);
     } catch (error) {
       showRequestError($("iamUserFeedback"), error);
     } finally {
@@ -296,7 +298,7 @@
       && (assignOriginal.has(role.id) || (user.status === "normal" && role.status === "normal" && !roleChangesById.get(role.id)));
     const bulkRoles = pageRoles.filter((role) => selectable(role) && !assignOriginal.has(role.id));
     $("iamAssignInfo").textContent = add.length || remove.length
-      ? `新增 ${add.length} 个角色，撤销 ${remove.length} 个角色。审核通过后生效。`
+      ? `新增 ${add.length} 个角色，撤销 ${remove.length} 个角色。${store.isRoleApprovalEnabled() ? "审核通过后生效。" : "保存后生效。"}`
       : "勾选要新增的角色，取消勾选要撤销的角色。";
     if (pending.length) {
       $("iamAssignInfo").textContent = "该账号已有待审核申请，请先处理原申请。";
@@ -318,7 +320,8 @@
     all.disabled = !bulkRoles.length;
     all.checked = bulkRoles.length > 0 && bulkRoles.every((role) => assignSelected.has(role.id));
     all.indeterminate = !all.checked && bulkRoles.some((role) => assignSelected.has(role.id));
-    $("iamAssignReasonField").hidden = Boolean(pending.length) || (!add.length && !remove.length);
+    $("iamAssignReasonField").hidden = !store.isRoleApprovalEnabled() || Boolean(pending.length) || (!add.length && !remove.length);
+    $("iamAssignSave").textContent = store.isRoleApprovalEnabled() ? "提交审核" : "保存";
     if (!add.length && !remove.length) $("iamAssignReason").value = "";
     $("iamAssignSave").disabled = Boolean(pending.length) || (!add.length && !remove.length);
     $("iamAssignSummary").textContent = `共 ${roles.length} 个角色`;
@@ -441,7 +444,7 @@
     const { add, remove } = assignmentChanges();
     if (!add.length && !remove.length) return;
     const reason = $("iamAssignReason").value.trim();
-    if (!reason) {
+    if (store.isRoleApprovalEnabled() && !reason) {
       $("iamAssignFeedback").textContent = "请填写申请原因。";
       $("iamAssignReason").focus();
       return;
@@ -455,7 +458,7 @@
         add, remove, originalRoles, source: "用户管理 · 分配角色", reason,
       }));
       assignDialog.close();
-      toast("申请已提交，审核通过后生效", request);
+      toast(request ? "申请已提交，审核通过后生效" : "角色已保存", request);
     } catch (error) {
       showRequestError($("iamAssignFeedback"), error);
       save.disabled = false;
@@ -480,6 +483,8 @@
     [...assignDialog.querySelectorAll("[data-iam-assign-role]")].find((checkbox) => checkbox.dataset.iamAssignRole === id)?.focus();
   });
   store.subscribe(() => {
+    tree = store.DEPARTMENT_TREE;
+    renderTree();
     renderUsers();
     if (dialog.open && (!editingId || store.users().some(user => user.id === editingId))) {
       const requestId = editingId ? pendingByUser().get(editingId)?.[0]?.requestId : "";

@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f4f6fb" />
   <title>后台系统 · 百舸数智平台</title>
   <link rel="stylesheet" href="./styles.css?v=20261027-management" />
-  <link rel="stylesheet" href="./admin.css?v=20261114-data-transfer" />
+  <link rel="stylesheet" href="./admin.css?v=20261127-registration" />
 </head>
 <body class="admin-page">
   <div class="app-shell admin-shell">
@@ -16,6 +16,10 @@
         <span>百舸<span class="brand-subtitle">后台系统</span></span>
       </a>
       <div class="admin-topbar-meta">
+        <label class="admin-approval" for="iamRoleApproval" id="iamApprovalControl" title="控制角色赋予与撤销是否审批，注册申请仍由管理员处理">
+          <span>三元审核</span><input id="iamRoleApproval" type="checkbox" role="switch" />
+          <span id="iamApprovalStatus" aria-live="polite">关闭</span>
+        </label>
         <label class="admin-actor" for="iamActor"><span>演示身份</span><select id="iamActor" aria-label="演示身份"></select></label>
         <a class="admin-return" href="./index.html"><span data-icon="back" aria-hidden="true"></span>返回客户端</a>
       </div>
@@ -63,6 +67,12 @@
         <button class="nav-item" type="button" data-admin-view="users">
           <span data-icon="users" aria-hidden="true"></span><span class="nav-label">用户管理</span>
         </button>
+        <button class="nav-item" type="button" data-admin-view="registrations">
+          <span data-icon="file" aria-hidden="true"></span><span class="nav-label">注册申请</span>
+        </button>
+        <button class="nav-item" type="button" data-admin-view="registration-organizations">
+          <span data-icon="folder" aria-hidden="true"></span><span class="nav-label">组织管理</span>
+        </button>
         <button class="nav-item" type="button" data-admin-view="roles">
           <span data-icon="key" aria-hidden="true"></span><span class="nav-label">角色管理</span>
         </button>
@@ -83,8 +93,8 @@
   <script src="./src/ui.js"></script>
   <script src="./src/data.js?v=20261113-role-editor"></script>
   <script src="./src/iam-menu-catalog.js?v=20261113"></script>
-  <script src="./src/iam-store.js?v=20261116-role-simple"></script>
+  <script src="./src/iam-store.js?v=20261127-registration"></script>
   <script src="./src/pages/iam-management.js?v=20261114-role-list"></script>
-  <script src="./admin.js?v=20261119-transfer-switch-message"></script>
+  <script src="./admin.js?v=20261127-registration"></script>
 </body>
 </html>

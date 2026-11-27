@@ -13,7 +13,8 @@
   const clearSearch = document.querySelector("#featureClear");
   const availableOnly = document.querySelector("#availableOnly");
   const searchSummary = document.querySelector("#featureSearchSummary");
-  if (access.roleScoped) {
+  const canApplyForFeatures = () => access.canApplyForFeatures ?? !access.roleScoped;
+  if (!canApplyForFeatures()) {
     availableOnly.checked = true;
     availableOnly.closest(".home-available-filter").hidden = true;
   }
@@ -100,7 +101,8 @@
   const actionLabel = (entry) => ({ granted: "进入功能", locked: "申请权限", pending: "查看申请" })[access.status(entry.route, entry.child)];
   function statusMarkup(entry) {
     const status = access.status(entry.route, entry.child);
-    return status === "granted" ? "" : `<span class="home-access-tag${status === "pending" ? " is-pending" : ""}">${status === "pending" ? "待审批" : "需申请"}</span>`;
+    const external = Boolean(window.BaigePermissions?.externalAccount);
+    return status === "granted" ? "" : `<span class="home-access-tag${status === "pending" ? " is-pending" : ""}">${status === "pending" ? (external ? "审核中" : "待审批") : external ? "待申请" : "需申请"}</span>`;
   }
   function renderEntry(entry) {
     const action = actionLabel(entry);
@@ -124,7 +126,7 @@
     groupSwitch.innerHTML = [{ id: "all", label: "全部功能" }, ...groups].map((group) => `<button class="home-group-button" type="button" data-feature-group="${group.id}" aria-pressed="${group.id === active}">${escapeHtml(group.label)}</button>`).join("");
     const visible = entries.filter((entry) =>
       (active === "all" || entry.group === active) &&
-      (!(access.roleScoped || availableOnly.checked) || access.canOpen(entry.route, entry.child)) &&
+      ((canApplyForFeatures() && !availableOnly.checked) || access.canOpen(entry.route, entry.child)) &&
       (!query || [entry.name, entry.description, entry.keywords].join(" ").toLowerCase().includes(query)));
     results.innerHTML = groups.map((group) => {
       const items = visible.filter((entry) => entry.group === group.id);
@@ -135,7 +137,7 @@
       </section>`;
     }).join("");
     searchSummary.textContent = query ? `找到 ${visible.length} 项功能` : availableOnly.checked ? `当前显示 ${visible.length} 项已开通功能` : "";
-    if (!visible.length) results.innerHTML = access.roleScoped && !query && active === "all"
+    if (!visible.length) results.innerHTML = !canApplyForFeatures() && !query && active === "all"
       ? '<div class="home-feature-empty"><h3>当前账号暂无已开通的功能</h3></div>'
       : `<div class="home-feature-empty">${icon("search")}<h3>没有找到匹配的功能</h3><p>试试“翻译”“写作”等关键词，或重置筛选条件。</p><button type="button" data-reset-directory>重置筛选</button></div>`;
     if (focusGroup) [...groupSwitch.querySelectorAll("button")].find((button) => button.dataset.featureGroup === focusGroup)?.focus({ preventScroll: true });
@@ -176,7 +178,7 @@
     }
     const reset = event.target.closest("[data-reset-directory]");
     if (reset && results.contains(reset)) {
-      search.value = ""; selectedGroup = "all"; beforeSearch = null; availableOnly.checked = Boolean(access.roleScoped);
+      search.value = ""; selectedGroup = "all"; beforeSearch = null; availableOnly.checked = !canApplyForFeatures();
       renderDirectory();
       search.focus({ preventScroll: true });
     }
@@ -188,8 +190,7 @@
   renderDirectory();
   page.onDeactivate(() => access.deactivate());
   page.onActivate(() => {
-    if (access.roleScoped) access.refresh();
-    else renderDirectory();
+    access.refresh();
     window.BaigeHomeDashboard?.refresh();
     window.BaigeHomeUpdates?.refresh();
     window.BaigeHomeCarousel?.activate();

@@ -5,12 +5,17 @@
   const $ = (sel) => document.querySelector(sel);
   const toastEl = $("#lgToast");
   const REMEMBER_KEY = "baige.login.remember";
+  const { protocol, hostname } = window.location;
+  const localAdminLogin = protocol === "file:" ||
+    (["http:", "https:"].includes(protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(hostname));
 
   const state = {
     mode: "email",
     captcha: { text: "", answer: "" },
     loginCode: "",
     regCode: "",
+    loginCodePhone: "",
+    regCodePhone: "",
     timers: { login: 0, reg: 0 },
   };
 
@@ -90,8 +95,8 @@
       return;
     }
     const code = String(Math.floor(100000 + Math.random() * 900000));
-    if (isLogin) state.loginCode = code;
-    else state.regCode = code;
+    if (isLogin) { state.loginCode = code; state.loginCodePhone = phone; }
+    else { state.regCode = code; state.regCodePhone = phone; }
     toast(`演示验证码：${code}（短信通道未接入）`);
 
     const button = isLogin ? $("#lgSendLoginCode") : $("#lgSendRegCode");
@@ -111,6 +116,18 @@
     }, 1000);
   }
 
+  function invalidatePhoneCode(kind, phone) {
+    const isLogin = kind === "login";
+    const bound = isLogin ? state.loginCodePhone : state.regCodePhone;
+    if (!bound || bound === phone) return;
+    if (isLogin) { state.loginCode = ""; state.loginCodePhone = ""; $("#lgPhoneCode").value = ""; }
+    else { state.regCode = ""; state.regCodePhone = ""; $("#lgRegCode").value = ""; }
+    clearInterval(state.timers[kind]);
+    const button = isLogin ? $("#lgSendLoginCode") : $("#lgSendRegCode");
+    button.disabled = false;
+    button.textContent = "获取验证码";
+  }
+
   /* ---------- 视图切换 ---------- */
 
   function showView(view) {
@@ -128,7 +145,7 @@
 
   /* ---------- 登录 ---------- */
 
-  function submitLogin(event) {
+  async function submitLogin(event) {
     event.preventDefault();
     clearErrors();
     let ok = true;
@@ -137,17 +154,26 @@
       const email = $("#lgEmail").value.trim();
       const password = $("#lgPassword").value;
       const captcha = $("#lgCaptcha").value.trim();
-      if (!email) { setError("email", "请输入邮箱"); ok = false; }
-      else if (!EMAIL_RE.test(email)) { setError("email", "邮箱格式不正确"); ok = false; }
+      const demoAdmin = localAdminLogin && email === "admin";
+      if (!email) { setError("email", localAdminLogin ? "请输入邮箱或管理员账号" : "请输入邮箱"); ok = false; }
+      else if (!demoAdmin && !EMAIL_RE.test(email)) { setError("email", "邮箱格式不正确"); ok = false; }
       if (!password) { setError("password", "请输入密码"); ok = false; }
-      else if (password.length < 6) { setError("password", "密码至少 6 位"); ok = false; }
+      else if (demoAdmin && password !== "admin") { setError("password", "管理员密码不正确"); ok = false; }
+      else if (!demoAdmin && password.length < 6) { setError("password", "密码至少 6 位"); ok = false; }
       if (!captcha) { setError("captcha", "请输入图片验证码"); ok = false; }
       else if (captcha !== state.captcha.answer) { setError("captcha", "验证码不正确，请重新输入"); renderCaptcha(); ok = false; }
       if (!ok) return;
 
-      if ($("#lgRemember").checked) localStorage.setItem(REMEMBER_KEY, email);
-      else localStorage.removeItem(REMEMBER_KEY);
-      finishLogin();
+      if (demoAdmin) {
+        const iam = window.BaigeIamStore;
+        if (!iam) { toast("管理员入口暂不可用，请刷新后重试"); return; }
+        iam.setActor("iam-admin");
+        try { window.sessionStorage.removeItem("baige.iam.client-account"); }
+        catch { /* 本地预览可能限制会话存储。 */ }
+        window.location.href = "./admin.html#registrations";
+        return;
+      }
+      await finishLogin({ mode: "email", email, password });
       return;
     }
 
@@ -156,30 +182,44 @@
     if (!PHONE_RE.test(phone)) { setError("phone", "请输入正确的 11 位手机号"); ok = false; }
     if (!code) { setError("phoneCode", "请输入验证码"); ok = false; }
     else if (!state.loginCode) { setError("phoneCode", "请先获取验证码"); ok = false; }
-    else if (code !== state.loginCode) { setError("phoneCode", "验证码不正确"); ok = false; }
+    else if (code !== state.loginCode || phone !== state.loginCodePhone) { setError("phoneCode", "验证码与手机号不匹配，请重新获取"); ok = false; }
     if (!ok) return;
-    finishLogin();
+    await finishLogin({ mode: "phone", phone });
   }
 
-  function finishLogin() {
+  async function finishLogin(credentials) {
     const button = $("#lgLoginBtn");
     button.disabled = true;
     button.textContent = "登录中…";
-    setTimeout(() => {
-      toast("登录成功，正在进入平台");
-      setTimeout(() => { window.location.href = "./index.html"; }, 480);
-    }, 520);
+    try {
+      if (!window.BaigeRegistration) throw new Error("注册服务暂不可用，请稍后重试");
+      const result = await window.BaigeRegistration.login(credentials);
+      if (!result?.userId) throw new Error("未找到注册账号，请先提交注册申请");
+      if (credentials.mode === "email") {
+        if ($("#lgRemember").checked) localStorage.setItem(REMEMBER_KEY, credentials.email);
+        else localStorage.removeItem(REMEMBER_KEY);
+      } else {
+        state.loginCode = "";
+        state.loginCodePhone = "";
+      }
+      window.location.href = `./index.html?iam-account=${encodeURIComponent(result.userId)}`;
+    } catch (error) {
+      toast(error.message || "登录失败，请稍后重试");
+    } finally {
+      button.disabled = false;
+      button.textContent = "登录";
+    }
   }
 
   /* ---------- 注册 ---------- */
 
   function passwordStrength(password) {
     if (password.length < 8 || password.length > 20) return false;
-    const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(password)).length;
+    const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9\s]/].filter((re) => re.test(password)).length;
     return kinds >= 3;
   }
 
-  function submitRegister(event) {
+  async function submitRegister(event) {
     event.preventDefault();
     clearErrors();
     const email = $("#lgRegEmail").value.trim();
@@ -203,7 +243,7 @@
 
     if (!code) { setError("regCode", "请输入验证码"); ok = false; }
     else if (!state.regCode) { setError("regCode", "请先获取验证码"); ok = false; }
-    else if (code !== state.regCode) { setError("regCode", "验证码不正确"); ok = false; }
+    else if (code !== state.regCode || phone !== state.regCodePhone) { setError("regCode", "验证码与手机号不匹配，请重新获取"); ok = false; }
 
     if (!org) { setError("regOrg", "请输入企业名称"); ok = false; }
     else if (org.length < 2) { setError("regOrg", "企业名称至少 2 个字"); ok = false; }
@@ -216,17 +256,28 @@
 
     const button = $("#lgRegisterBtn");
     button.disabled = true;
-    button.textContent = "注册中…";
-    setTimeout(() => {
-      button.disabled = false;
-      button.textContent = "注册";
+    button.textContent = "提交中…";
+    try {
+      if (!window.BaigeRegistration) throw new Error("注册服务暂不可用，请稍后重试");
+      await window.BaigeRegistration.submit({ email, password, phone, organizationName: org, departmentName: dept });
+      state.regCode = "";
+      state.regCodePhone = "";
+      $("#lgRegCode").value = "";
+      $("#lgRegPassword").value = "";
       $("#lgEmail").value = email;
       $("#lgPassword").value = "";
       $("#lgAgree").checked = false;
       showView("login");
       setMode("email");
-      toast("注册成功，请使用该邮箱登录");
-    }, 620);
+      $("#lgLoginNotice").textContent = "申请已提交，审核通过后将短信通知你。当前为本地原型，暂不发送短信。";
+      $("#lgLoginNotice").hidden = false;
+      toast("申请已提交，审核通过后将短信通知你");
+    } catch (error) {
+      toast(error.message || "提交失败，请稍后重试");
+    } finally {
+      button.disabled = false;
+      button.textContent = "注册";
+    }
   }
 
   /* ---------- 事件 ---------- */
@@ -271,9 +322,11 @@
 
   $("#lgPhone").addEventListener("input", (event) => {
     event.target.value = event.target.value.replace(/\D/g, "").slice(0, 11);
+    invalidatePhoneCode("login", event.target.value);
   });
   $("#lgRegPhone").addEventListener("input", (event) => {
     event.target.value = event.target.value.replace(/\D/g, "").slice(0, 11);
+    invalidatePhoneCode("reg", event.target.value);
   });
   $("#lgPhoneCode").addEventListener("input", (event) => {
     event.target.value = event.target.value.replace(/\D/g, "").slice(0, 6);
@@ -284,6 +337,10 @@
 
   /* ---------- 初始化 ---------- */
 
+  if (localAdminLogin) {
+    $("#lgEmailLabel").textContent = "邮箱或管理员账号";
+    $("#lgEmail").placeholder = "请输入邮箱或管理员账号";
+  }
   const remembered = localStorage.getItem(REMEMBER_KEY);
   if (remembered) {
     $("#lgEmail").value = remembered;

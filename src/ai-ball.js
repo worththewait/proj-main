@@ -1,11 +1,13 @@
 (() => {
   "use strict";
-  if (window.__baigeAiBallInited || window.BaigePermissions?.roleQuery) return;
+  const external = window.BaigePermissions?.externalAccount || null;
+  if (window.__baigeAiBallInited || (window.BaigePermissions?.roleQuery && !external)) return;
   window.__baigeAiBallInited = true;
 
-  const ENTRIES_KEY = "qb-entries";
-  const POS_KEY = "qb-pos";
-  const KBS_KEY = "qb-kbs";
+  const scoped = (key) => external ? `${key}:${encodeURIComponent(external.id)}` : key;
+  const ENTRIES_KEY = scoped("qb-entries");
+  const POS_KEY = scoped("qb-pos");
+  const KBS_KEY = scoped("qb-kbs");
   const MAX_ENTRIES = 6;
   const groups = [
     { id: "knowledge-research", label: "知识与研究", description: "问答、知识与专业研究", ids: ["qa", "knowledge", "writing", "library", "intel", "analysis"] },
@@ -89,11 +91,11 @@
       id: `${entry.route}:${entry.child}`,
       allowed: canOpen(entry.route, entry.child),
     }));
-    return entries.filter((entry) => entry.allowed);
+    return external ? entries : entries.filter((entry) => entry.allowed);
   }
 
-  const allEntries = buildDirectoryEntries();
-  const allFeatures = new Map(allEntries.map((item) => [item.id, item]));
+  let allEntries = buildDirectoryEntries();
+  let allFeatures = new Map(allEntries.map((item) => [item.id, item]));
   const DEFAULT_ENTRIES = ["qa:对话", "smart-tools:文献伴读", "writing:", "smart-tools:文档翻译", "smart-tools:纠错校对", "smart-tools:PPT生成"];
   const LEGACY_IDS = {
     qa: "qa:对话",
@@ -202,7 +204,27 @@
   }
 
   function itemHtml(item) {
-    return `<button class="qb-item" type="button" data-qb-item="${escapeHtml(item.id)}" data-tone="${escapeHtml(item.tone)}" aria-label="${escapeHtml(item.name)}"><span class="qb-ic">${entryGraphic(item)}</span><span>${escapeHtml(item.name)}</span></button>`;
+    const status = item.allowed ? "" : isPending(item) ? "审核中" : "待申请";
+    return `<button class="qb-item" type="button" data-qb-item="${escapeHtml(item.id)}" data-tone="${escapeHtml(item.tone)}" aria-label="${escapeHtml(item.name)}${status ? `，${status}` : ""}"><span class="qb-ic">${entryGraphic(item)}</span><span class="qb-item-name">${escapeHtml(item.name)}</span>${status ? `<small class="qb-item-status">${status}</small>` : ""}</button>`;
+  }
+
+  function isPending(item) {
+    try {
+      const store = window.BaigePermissionStore;
+      const applicant = store?.currentApplicant();
+      return Boolean(applicant && store.hasPending(applicant, item.route, item.child));
+    }
+    catch { return false; }
+  }
+  function allowed(route, child = "") {
+    if (external && !window.BaigePermissions?.externalAccount) return false;
+    return Boolean(window.BaigePermissions?.canOpen?.(route, child));
+  }
+  function requestAccess(route, child = "") {
+    const item = { route, child };
+    closePanel();
+    if (!window.BaigePermissions?.canApplyForFeatures) return;
+    window.BaigePermissionCenter?.open(isPending(item) ? null : item);
   }
 
   function renderPanel() {
@@ -258,6 +280,7 @@
     const id = item.dataset.qbItem;
     const feature = allFeatures.get(id);
     if (!feature) return;
+    if (!allowed(feature.route, feature.child)) { requestAccess(feature.route, feature.child); return; }
     if (id === "qa:对话") openQuickQa();
     else navigate(feature.route, feature.child);
   });
@@ -448,6 +471,7 @@
   }
 
   function openQuickQa() {
+    if (!allowed("qa", "对话")) { requestAccess("qa", "对话"); return; }
     closePanel();
     qa.hidden = false;
     ball.style.display = "none";
@@ -475,6 +499,7 @@
   }
 
   function sendQuick() {
+    if (!allowed("qa", "对话")) { closeQuickQa(); requestAccess("qa", "对话"); return; }
     const input = qa.querySelector("#qbInput");
     const stream = qa.querySelector("#qbStream");
     const question = (input.value || "").trim();
@@ -484,6 +509,7 @@
     stream.scrollTop = stream.scrollHeight;
     window.setTimeout(() => {
       qa.querySelector("#qbTyping")?.remove();
+      if (!allowed("qa", "对话")) return;
       stream.insertAdjacentHTML("beforeend", `<div class="qb-msg is-a">${escapeHtml(answerFor(question))}</div>`);
       stream.scrollTop = stream.scrollHeight;
     }, 600);
@@ -500,7 +526,7 @@
   settings.innerHTML = `
     <div class="qb-settings-head"><h2 id="qbSettingsTitle">快捷入口设置</h2><button class="qb-settings-close" type="button" data-qb-settings-close aria-label="关闭">×</button></div>
     <div class="qb-settings-body">
-      <p class="qb-settings-note">按首页「全部功能」的分类和图标展示，仅列出当前有权限的功能。可选 1—6 项，保存后全站生效。</p>
+      <p class="qb-settings-note">按首页「全部功能」的分类和图标展示。可选 1—6 项，保存后全站生效。</p>
       <div class="qb-settings-list" id="qbSettingsList"></div>
       <p class="qb-settings-count" id="qbSettingsCount"></p>
     </div>
@@ -516,7 +542,7 @@
     return `<label class="qb-settings-row" data-tone="${escapeHtml(item.tone)}" title="${escapeHtml(item.description)}">
       <input type="checkbox" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} data-qb-setting="${escapeHtml(item.id)}" aria-label="${escapeHtml(item.name)}" />
       <span class="qb-setting-ic">${entryGraphic(item)}</span>
-      <span class="qb-setting-name">${escapeHtml(item.name)}</span>
+      <span class="qb-setting-name">${escapeHtml(item.name)}${!item.allowed ? ` · ${isPending(item) ? "审核中" : "待申请"}` : ""}</span>
     </label>`;
   }
 
@@ -573,6 +599,24 @@
     }
   });
 
+  function refreshPermissions() {
+    allEntries = buildDirectoryEntries();
+    allFeatures = new Map(allEntries.map((item) => [item.id, item]));
+    if (external && !window.BaigePermissions?.externalAccount) {
+      closeQuickQa();
+      closePanel();
+      ball.hidden = true;
+      if (settings.open) settings.close();
+      return;
+    }
+    ball.hidden = false;
+    if (!qa.hidden && !allowed("qa", "对话")) closeQuickQa();
+    renderPanel();
+    if (settings.open) renderSettings();
+  }
+  window.BaigeIamStore?.subscribe?.(refreshPermissions);
+  window.BaigePermissionStore?.subscribe?.(refreshPermissions);
+  window.addEventListener("storage", refreshPermissions);
   window.BaigeAiBall = Object.freeze({ openSettings, openQuickQa, closeQuickQa });
 
   placeBall();

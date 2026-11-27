@@ -14,7 +14,7 @@ function element() {
     setAttribute() {}, querySelectorAll() { return []; }, focus() {}, append() {}, before() {}, remove() { this.removed = true; },
   };
 }
-function app({denyFrontier = false, hash = '', preview = false, account = false, fromSession = false} = {}) {
+function app({denyFrontier = false, hash = '', preview = false, account = false, fromSession = false, external = false} = {}) {
   const nodes = new Map();
   const doc = element();
   doc.querySelector = selector => {
@@ -35,12 +35,15 @@ function app({denyFrontier = false, hash = '', preview = false, account = false,
   let updatePermissions = () => {};
   let menus = [];
   let status = 'normal';
+  let grants = {'admin@cimtec.net.cn': {'writing:': true}};
+  const approvals = [];
+  if (external) win.BaigePermissionCenter = {open(application) { approvals.push(application); }};
   if (preview || account) {
     win.location = {pathname: '/index.html', search: preview ? '?iam-user=u-demo' : fromSession ? '' : '?iam-account=u-demo'};
     win.sessionStorage = {getItem: key => fromSession && key === 'baige.iam.client-account' ? 'u-demo' : null};
-    win.localStorage = {getItem: () => JSON.stringify({'admin@cimtec.net.cn': {'writing:': true}})};
+    win.localStorage = {getItem: () => JSON.stringify(grants)};
     win.BaigeIamStore = {
-      users: () => status ? [{id: 'u-demo', nickname: '演示用户', status}] : [],
+      users: () => status ? [{id: 'u-demo', nickname: '演示用户', status, ...(external ? {registrationId:'registration-1'} : {})}] : [],
       effectiveMenus: () => menus,
       subscribe(callback) { updatePermissions = callback; },
     };
@@ -59,11 +62,54 @@ function app({denyFrontier = false, hash = '', preview = false, account = false,
     if (selector === '[data-nav]' && dataset.nav) return {dataset};
     return null;
   }}});
-  return {nav, frames, alerts, location, click, win, accountRoot: doc.querySelector('#accountRoot'),
+  return {nav, frames, alerts, approvals, location, click, win, accountRoot: doc.querySelector('#accountRoot'),
     setMenus(value) { menus = value; updatePermissions(); },
+    setGrants(value) { grants = value; win.handlers['baige:permission-store']?.(); },
     setStatus(value) { status = value; updatePermissions(); },
   };
 }
+
+test('a registered client can discover and apply for functions while grants stay scoped to the account and exact child', () => {
+  const a = app({account: true, external: true});
+  const policy = a.win.BaigePermissions;
+  assert.equal(policy.canApplyForFeatures, true);
+  assert.equal(policy.canOpen('writing'), false, 'the default account grant must stay isolated');
+  assert.match(a.nav.innerHTML, /data-nav="writing"[^>]*>[\s\S]*?待申请/);
+  a.click({nav:'writing'});
+  assert.equal(a.frames.length, 1);
+  assert.equal(a.approvals[0].route, 'writing');
+  a.setGrants({'iam:u-demo': {'writing:': true, 'qa:对话': true, 'smart-tools:OCR识别': true, 'home-settings:': true}});
+  assert.equal(policy.canOpen('writing'), true);
+  assert.equal(policy.canOpen('qa'), true);
+  assert.equal(policy.canOpen('qa', '智能问数'), false);
+  assert.equal(policy.canOpen('smart-tools'), true);
+  assert.equal(policy.canOpen('smart-tools', 'OCR识别'), true);
+  assert.equal(policy.canOpen('smart-tools', '文档翻译'), false);
+  assert.equal(policy.canOpen('home-settings'), false);
+  a.click({nav:'writing'});
+  assert.match(a.frames.at(-1).src, /pages\/writing\.html/);
+  a.setStatus('disabled');
+  assert.equal(policy.canOpen('writing'), false);
+  const preview = app({preview: true, external: true});
+  preview.setGrants({'iam:u-demo': {'writing:': true}});
+  assert.equal(preview.win.BaigePermissions.canApplyForFeatures, false);
+  assert.equal(preview.win.BaigePermissions.canOpen('writing'), false);
+});
+
+test('feature application messages come from the active home frame and identify a valid destination', () => {
+  const a = app({account: true, external: true});
+  const home = a.frames[0];
+  const send = (source, route, child) => a.win.handlers.message({
+    source, data: {type:'baige:permission-apply',application:{route,child}},
+  });
+  send({}, 'writing', '');
+  send(home.contentWindow, 'home-settings', '');
+  send(home.contentWindow, 'qa', 'invalid');
+  assert.equal(a.approvals.length, 0);
+  send(home.contentWindow, 'qa', '对话');
+  assert.equal(a.approvals.length, 1);
+  assert.equal(a.approvals[0].child, '对话');
+});
 
 test('a disabled or deleted preview account loses the default home entry and its loaded frame', () => {
   const a = app({preview: true, hash: '#home'});

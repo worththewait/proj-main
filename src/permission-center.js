@@ -2,14 +2,16 @@
   "use strict";
 
   const store = window.BaigePermissionStore;
-  if (!store || window.BaigePermissions?.roleQuery) return;
+  const policy = window.BaigePermissions;
+  if (!store || policy?.canApplyForFeatures === false || (policy?.roleQuery && !policy.externalAccount)) return;
+  const externalSession = Boolean(policy?.externalAccount);
   const { escapeHtml: escape, icon } = window.BaigeUI;
   const data = window.BaigeData;
-  const accountProfile = window.BaigeAccountProfile || store.currentApplicant();
+  const accountProfile = externalSession ? store.currentApplicant() : window.BaigeAccountProfile || store.currentApplicant();
   let viewer = accountProfile;
   try {
     const saved = window.localStorage.getItem("baige.permission.viewer");
-    if (saved && store.applicantFor(saved)) viewer = store.applicantFor(saved);
+    if (!externalSession && saved && store.applicantFor(saved)) viewer = store.applicantFor(saved);
   } catch { /* file:// */ }
   const statusLabel = store.STATUS_LABEL;
   let dialog = null;
@@ -29,11 +31,12 @@
   function isGranted(entry) {
     try {
       // 模拟人员只认该人员审批通过的授权，不继承平台当前账号的基础权限。
-      return Boolean(store.isGranted(viewer.email, entry.route, entry.child || ""));
+      return Boolean((externalSession && policy.canOpen(entry.route, entry.child || ""))
+        || store.isGranted(viewer, entry.route, entry.child || ""));
     } catch { return false; }
   }
   function isPending(entry) {
-    try { return store.hasPending(viewer.email, entry.route, entry.child || ""); }
+    try { return store.hasPending(viewer, entry.route, entry.child || ""); }
     catch { return false; }
   }
   function functionStatus(entry) {
@@ -70,7 +73,7 @@
   }
 
   function template() {
-    return `<header class="pc-head"><div><h2>权限申请</h2><p>申请功能与知识库权限，查看审核进度</p></div><div class="pc-head-side"><label class="pc-person">当前人员<select id="pcPerson"></select></label><button class="pc-close" type="button" data-pc-close aria-label="关闭权限申请">×</button></div></header>
+    return `<header class="pc-head"><div><h2>权限申请</h2><p>申请功能与知识库权限，查看审核进度</p></div><div class="pc-head-side">${externalSession ? `<span class="pc-person">${escape(viewer.name)}</span>` : '<label class="pc-person">当前人员<select id="pcPerson"></select></label>'}<button class="pc-close" type="button" data-pc-close aria-label="关闭权限申请">×</button></div></header>
       <div class="pc-body">
         <section data-pc-panel="apply" hidden>
           <div class="pc-apply-head"><div><h3>申请权限</h3><p>选择需要申请的功能与知识库权限，提交后进入审核。</p></div><button class="pc-link" type="button" data-pc-back>返回我的申请</button></div>
@@ -145,6 +148,7 @@
   }
 
   function renderPersonSelect() {
+    if (externalSession) return;
     const select = dialog?.querySelector("#pcPerson");
     if (!select) return;
     select.innerHTML = store.people().map((person) => `<option value="${escape(person.email)}" ${person.email === viewer.email ? "selected" : ""}>${escape(person.name)}</option>`).join("");
@@ -156,6 +160,7 @@
     box.innerHTML = `<span class="pc-applicant-icon">${userIcon}</span><div class="pc-applicant-copy"><strong>${escape(viewer.name)}</strong><span>${escape(viewer.email)} · ${escape(viewer.organization || viewer.dept || "")} · ${escape(viewer.role || "")}</span></div><span class="pc-applicant-tag">已认证</span>`;
   }
   function switchViewer(email) {
+    if (externalSession) return;
     const person = store.applicantFor(email);
     if (!person) return;
     viewer = person;
@@ -180,7 +185,7 @@
       const key = functionKey(entry);
       const disabled = status !== "available";
       const checked = selectedFunctions.has(key) && !disabled;
-      if (disabled && checked) selectedFunctions.delete(key);
+      if (disabled) selectedFunctions.delete(key);
       const stateText = status === "open" ? "已开通" : status === "pending" ? "审核中" : "";
       return `<label class="pc-function${checked ? " is-selected" : ""}${disabled ? " is-disabled" : ""}" title="${escape(entry.description)}"><input type="checkbox" data-pc-function value="${escape(key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""} /><span class="pc-function-icon" data-tone="${escape(entry.tone || "blue")}">${iconMarkup(entry)}</span><span class="pc-function-copy"><strong>${escape(entry.name)}</strong><small>${escape(entry.description || "")}</small></span>${stateText ? `<span class="pc-function-status ${status === "open" ? "is-open" : "is-pending"}">${stateText}</span>` : ""}</label>`;
     }).join("")}</div></section>`).join("") : '<div class="pc-empty">当前没有可申请的功能。</div>';
@@ -221,7 +226,7 @@
   }
 
   function filteredRequests() {
-    const requests = store.list(viewer.email);
+    const requests = store.list(viewer);
     return historyFilter === "all" ? requests : requests.filter((item) => item.status === historyFilter);
   }
   function renderHistory() {
@@ -232,7 +237,7 @@
     if (!view || !detail || !filters || !count) return;
     detail.hidden = true;
     view.hidden = false;
-    const all = store.list(viewer.email);
+    const all = store.list(viewer);
     const filtersList = [["all", "全部"], ["pending", "待审核"], ["approved", "已通过"], ["partial", "部分通过"], ["rejected", "已驳回"]];
     filters.innerHTML = filtersList.map(([key, label]) => `<button class="pc-link" type="button" data-pc-filter="${key}" style="${historyFilter === key ? "font-weight:600;color:#1f2d4d" : ""}">${label} ${key === "all" ? all.length : all.filter((item) => item.status === key).length}</button>`).join(" · ");
     const requests = filteredRequests();
@@ -264,7 +269,7 @@
   }
   function showDetail(id) {
     const request = store.get(id);
-    if (!request) return;
+    if (!request || store.applicantKey(request.applicant) !== store.applicantKey(viewer)) return;
     detailId = id;
     const view = dialog.querySelector("#pcHistory");
     const detail = dialog.querySelector("#pcDetail");
@@ -299,6 +304,10 @@
   }
   function renderAll() {
     if (!dialog) return;
+    if (externalSession) {
+      if (!policy.externalAccount || policy.canApplyForFeatures === false) { close(); return; }
+      viewer = store.currentApplicant();
+    }
     renderApply();
     renderHistory();
     if (activeTab === "mine" && detailId) showDetail(detailId);
@@ -310,6 +319,8 @@
     el.style.color = ok ? "#1f7a4c" : "#b23a3a";
   }
   function submit() {
+    if (policy?.canApplyForFeatures === false) { close(); return; }
+    if (externalSession) viewer = store.currentApplicant();
     const reason = dialog.querySelector("#pcReason")?.value || "";
     const entries = catalog();
     const items = [];
@@ -337,27 +348,31 @@
     }
   }
   function open(application = null) {
+    if (policy?.canApplyForFeatures === false) return;
+    if (externalSession) {
+      if (!policy.externalAccount) return;
+      viewer = store.currentApplicant();
+    }
     ensureDialog();
     const requested = application && application.route;
+    let alreadyPending = false;
     if (requested) {
       const entry = catalog().find((item) => item.route === application.route && (item.child || "") === (application.child || ""));
+      alreadyPending = entry && isPending(entry);
       if (entry && functionStatus(entry) === "available") selectedFunctions.add(functionKey(entry));
     }
-    showTab(requested ? "apply" : "mine");
+    if (alreadyPending) historyFilter = "all";
+    showTab(requested && !alreadyPending ? "apply" : "mine");
     renderAll();
     if (!dialog.open) dialog.showModal();
-    const first = requested ? dialog.querySelector("#pcFunctionList input:not([disabled])") : dialog.querySelector("[data-pc-apply]");
+    const first = requested && !alreadyPending ? dialog.querySelector("#pcFunctionList input:not([disabled])") : dialog.querySelector("[data-pc-apply]");
     (first || dialog.querySelector("[data-pc-close]"))?.focus({ preventScroll: true });
   }
   function close() {
     if (dialog?.open) dialog.close();
   }
 
-  window.addEventListener("message", (event) => {
-    const message = event.data;
-    if (!message || typeof message !== "object" || message.type !== "baige:permission-apply") return;
-    open(message.application || {});
-  });
+  if (externalSession) window.BaigeIamStore?.subscribe(() => { if (dialog?.open) renderAll(); });
 
   window.BaigePermissionCenter = Object.freeze({ open, close });
 })();

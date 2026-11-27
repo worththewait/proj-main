@@ -54,8 +54,9 @@
         </div>
 
         <form class="lg-form" id="lgLoginForm" novalidate>
+          <p class="lg-notice" id="lgLoginNotice" role="status" hidden></p>
           <div class="lg-field" data-mode-only="email">
-            <label for="lgEmail">邮箱</label>
+            <label for="lgEmail" id="lgEmailLabel">邮箱</label>
             <div class="lg-input">
               <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.2"/><path d="m3.4 6.6 8.6 6.2 8.6-6.2"/></svg>
               <input id="lgEmail" name="email" type="text" placeholder="请输入邮箱" autocomplete="username">
@@ -204,6 +205,8 @@
   <footer class="lg-tech" aria-label="技术栈">csv　达梦　Excel　系统反馈　MySQL　Oracle　PostgreSQL　Server</footer>
   <div class="lg-toast" id="lgToast" role="status" hidden></div>
 
-  <script src="./src/login.js?v=20261127-login"></script>
+  <script src="./src/iam-store.js"></script>
+  <script src="./src/registration-store.js"></script>
+  <script src="./src/login.js?v=20261127-demo-admin"></script>
 </body>
 </html>

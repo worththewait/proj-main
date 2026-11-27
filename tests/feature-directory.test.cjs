@@ -9,7 +9,7 @@ const decode = value => value.replaceAll('&quot;', '"').replaceAll('&#39;', "'")
 
 // The fake DOM supplies browser mechanics; all directory data, filtering,
 // permission decisions, application updates and navigation run production scripts.
-function setup(featureConfig = null) {
+function setup(featureConfig = null, external = false) {
   let document;
   class Element {
     constructor(tag = 'div', attributes = {}) {
@@ -72,18 +72,64 @@ function setup(featureConfig = null) {
   document.innerHTML = '<div id="featureGroups"></div><div id="featureResults"></div><input id="featureSearch"><button id="featureClear"></button><input id="availableOnly"><div id="featureSearchSummary"></div><div id="commonFunctions"></div><button id="unrelated" data-home-route="knowledge"></button><dialog id="homeAccessDialog"><h2 id="homeAccessTitle"></h2><p id="homeAccessDescription"></p><p id="homeAccessFeedback"></p><button id="applyHomeAccess"></button><button id="closeHomeAccess"></button></dialog>';
   document.getElementById = id => document.querySelector(`#${id}`);
   const navigations = [];
+  const messages = [];
+  const callbacks = new Map();
+  const grants = new Set();
+  let pending = false, permissionChanged;
   let activate;
   const window = {BaigeFeatureConfig: featureConfig, BaigePage: {navigate: (...args) => navigations.push(args), onActivate(callback) {activate=callback;}, onDeactivate() {}}};
+  if (external) {
+    window.parent = { postMessage: message => messages.push(message) };
+    window.addEventListener = (event, callback) => callbacks.set(event, callback);
+    window.BaigePermissionStore = {
+      currentApplicant: () => ({ accountId: "registered-test", email: "registered@example.test" }),
+      applicantKey: applicant => `account:${applicant.accountId}`,
+      hasPending(key) { assert.equal(key, "account:registered-test"); return pending; },
+      subscribe(callback) { permissionChanged = callback; },
+    };
+  }
   const context = vm.createContext({window, document, HTMLElement: Element, console});
-  for (const file of ['src/data.js', 'src/ui.js', 'src/home-access.js', 'src/pages/landing.js']) vm.runInContext(fs.readFileSync(path.join(project, file), 'utf8'), context, {filename: file});
+  for (const file of ['src/data.js', 'src/ui.js', 'src/home-access.js', 'src/pages/landing.js']) {
+    vm.runInContext(fs.readFileSync(path.join(project, file), 'utf8'), context, {filename: file});
+    if (file === "src/data.js" && external) window.BaigePermissions = {
+      ...window.BaigePermissions, roleQuery: "iam-account=registered-test",
+      externalAccount: { id: "registered-test" }, canApplyForFeatures: true,
+      canOpen: (route, child) => grants.has(JSON.stringify([route, child || ""])),
+    };
+  }
   const get = id => document.getElementById(id);
   const items = () => get('featureResults').querySelectorAll('button.home-directory-item');
   const route = (id, child = '') => items().find(item => item.dataset.homeRoute === id && item.dataset.homeChild === child);
   const query = value => {get('featureSearch').value = value; get('featureSearch').emit('input');};
   const group = id => get('featureGroups').querySelector(`[data-feature-group="${id}"]`).emit('click');
   const available = checked => {get('availableOnly').checked = checked; get('availableOnly').emit('change');};
-  return {get, document, window, navigations, items, route, query, group, available, activate:()=>activate?.()};
+  return {get, document, window, navigations, items, route, query, group, available, activate:()=>activate?.(), messages,
+    pending(value) { pending = value; permissionChanged?.(); },
+    grant(route, child = "") { grants.add(JSON.stringify([route, child])); permissionChanged?.(); },
+    returnFromApplication() { callbacks.get("message")?.({ source: window.parent, data: { type: "baige:permission-return" } }); },
+  };
 }
+
+test("registered accounts discover locked functions and use their account identity for pending approval", () => {
+  const app = setup(null, true);
+  assert.equal(app.items().length, 26);
+  assert.match(app.route("knowledge").textContent, /待申请/);
+  app.route("knowledge").emit("click");
+  assert.equal(app.get("homeAccessDialog").open, true);
+  assert.equal(app.get("applyHomeAccess").hidden, false);
+  app.get("applyHomeAccess").emit("click");
+  assert.equal(app.get("homeAccessDialog").open, false);
+  assert.equal(app.messages[0].type, "baige:permission-apply");
+  assert.equal(app.messages[0].application.route, "knowledge");
+  app.pending(true);
+  assert.match(app.route("knowledge").textContent, /审核中/);
+  app.returnFromApplication();
+  assert.equal(app.document.activeElement, app.route("knowledge"));
+  app.grant("knowledge");
+  assert.doesNotMatch(app.route("knowledge").textContent, /待申请|审核中/);
+  app.route("knowledge").emit("click");
+  assert.equal(JSON.stringify(app.navigations), JSON.stringify([["knowledge", ""]]));
+});
 
 function managedDirectory() {
   let listener;

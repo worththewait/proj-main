@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>注册申请 · 百舸后台</title>
+  <link rel="stylesheet" href="../styles.css" />
+  <link rel="stylesheet" href="../admin.css" />
+  <link rel="stylesheet" href="../user-role-admin.css?v=20261114-pagination" />
+  <link rel="stylesheet" href="../admin-pagination.css?v=20261114" />
+  <link rel="stylesheet" href="../registration-admin.css?v=20261127" />
+</head>
+<body class="module-page registration-admin-page" data-page="registration-admin">
+  <main class="module-main">
+    <div class="content-scroll">
+      <div class="content-inner registration-page" id="registrationPage">
+        <header class="registration-head"><h1 id="registrationTitle">注册申请</h1><a class="iam-btn registration-return" id="registrationReturn" target="_top" hidden>返回原申请</a></header>
+        <section class="registration-panel" id="registrationRequests">
+          <form class="registration-filters" id="registrationFilters" role="search" aria-label="查找注册申请">
+            <label class="registration-search"><span class="sr-only">搜索注册申请</span><span data-icon="search" aria-hidden="true"></span><input id="registrationSearch" type="search" placeholder="搜索邮箱、手机号、企业或部门" autocomplete="off" /></label>
+            <button class="iam-btn is-primary" type="submit">搜索</button>
+            <button class="iam-btn" type="reset">重置</button>
+          </form>
+          <div class="registration-tabs" role="group" aria-label="申请状态">
+            <button type="button" data-registration-status="pending" aria-pressed="true">待审核 <span id="registrationPendingCount"></span></button>
+            <button type="button" data-registration-status="approved" aria-pressed="false">已开通</button>
+            <button type="button" data-registration-status="rejected" aria-pressed="false">资料有误</button>
+            <button type="button" data-registration-status="" aria-pressed="false">全部</button>
+          </div>
+          <div class="registration-table-wrap">
+            <table class="registration-table"><thead><tr><th>注册邮箱</th><th>手机号码</th><th>申请企业 / 部门</th><th>提交时间</th><th>开通状态</th><th>短信通知</th><th>操作</th></tr></thead><tbody id="registrationRows"></tbody></table>
+          </div>
+          <footer class="registration-list-foot admin-pagination-footer"><span id="registrationSummary" role="status"></span><nav class="admin-pagination" id="registrationPager" aria-label="注册申请分页"></nav></footer>
+        </section>
+        <section class="registration-organizations" id="registrationOrganizations" hidden>
+          <p class="registration-context" id="organizationContext" hidden></p>
+          <div class="registration-org-workspace">
+            <section class="registration-panel registration-org-list" aria-labelledby="organizationListTitle">
+              <header class="registration-section-head"><h2 id="organizationListTitle">企业</h2><button class="iam-btn" id="registrationAddOrganization" type="button"><span data-icon="plus" aria-hidden="true"></span>新增企业</button></header>
+              <label class="registration-search registration-org-search"><span class="sr-only">搜索企业</span><span data-icon="search" aria-hidden="true"></span><input id="organizationSearch" type="search" placeholder="搜索企业名称" autocomplete="off" /></label>
+              <div id="organizationList" class="registration-org-buttons"></div>
+            </section>
+            <section class="registration-panel registration-departments" aria-labelledby="departmentListTitle">
+              <header class="registration-section-head"><div><h2 id="departmentListTitle">部门</h2><p id="departmentOrganization"></p></div><button class="iam-btn is-primary" id="registrationAddDepartment" type="button"><span data-icon="plus" aria-hidden="true"></span>新增部门</button></header>
+              <div class="registration-table-wrap"><table class="registration-table"><thead><tr><th>部门名称</th><th>所属企业</th></tr></thead><tbody id="departmentRows"></tbody></table></div>
+              <footer class="registration-list-foot admin-pagination-footer"><span id="departmentSummary" role="status"></span><nav class="admin-pagination" id="departmentPager" aria-label="部门列表分页"></nav></footer>
+            </section>
+          </div>
+        </section>
+        <p class="registration-notice" id="registrationNotice" role="status" hidden></p>
+      </div>
+    </div>
+  </main>
+  <dialog class="registration-review" id="registrationReview" aria-labelledby="registrationReviewTitle">
+    <header class="registration-dialog-head"><div><h2 id="registrationReviewTitle">确认注册信息</h2><p id="registrationReviewSubtitle"></p></div><button class="registration-close" type="button" data-registration-close aria-label="关闭申请详情"><span data-icon="close" aria-hidden="true"></span></button></header>
+    <div class="registration-review-scroll" id="registrationReviewBody"></div>
+    <footer class="registration-dialog-foot"><p class="registration-feedback" id="registrationFeedback" role="status" hidden></p><div id="registrationReviewActions"></div></footer>
+  </dialog>
+  <dialog class="registration-create" id="registrationCreate" aria-labelledby="registrationCreateTitle">
+    <form id="registrationCreateForm">
+      <header class="registration-dialog-head"><h2 id="registrationCreateTitle">新增企业</h2><button class="registration-close" type="button" data-registration-close aria-label="关闭"><span data-icon="close" aria-hidden="true"></span></button></header>
+      <div class="registration-create-body"><label class="registration-field"><span id="registrationCreateLabel">企业名称</span><input class="iam-input" id="registrationCreateName" required maxlength="80" autocomplete="off" /></label><p class="registration-feedback" id="registrationCreateFeedback" role="status" hidden></p></div>
+      <footer class="registration-dialog-foot"><div><button class="iam-btn" type="button" data-registration-close>取消</button><button class="iam-btn is-primary" type="submit" id="registrationCreateSave">添加</button></div></footer>
+    </form>
+  </dialog>
+  <script src="../src/ui.js"></script>
+  <script src="../src/iam-store.js?v=20261127-registration"></script>
+  <script src="../src/registration-store.js?v=20261127-nickname-email"></script>
+  <script src="../src/pages/admin-pagination.js?v=20261114"></script>
+  <script src="../src/pages/registration-admin.js?v=20261127-nickname-email"></script>
+</body>
+</html>

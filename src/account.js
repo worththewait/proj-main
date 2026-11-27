@@ -16,6 +16,7 @@
   const accountId = policy?.accountUserId;
   const accountScoped = typeof accountId === "string";
   const roleScoped = Boolean(policy?.roleQuery);
+  const externalSession = Boolean(policy?.externalAccount);
   function currentAccount() {
     if (!accountScoped) return defaultAccount;
     const user = policy.accountFor(accountId);
@@ -24,7 +25,7 @@
     const roles = iam.roles().filter(role => enabled && role.status === "normal" && user.roleIds.includes(role.id));
     return {
       name: user.nickname || user.username,
-      email: user.username,
+      email: externalSession ? user.email || user.username : user.username,
       role: roles.map(role => role.name).join("、") || "暂无生效角色",
       organization: user.department || "—",
       status: enabled ? "正常" : "已停用",
@@ -55,8 +56,8 @@
     ["profile", "person", "个人中心"], ["library-rights", "rights", "百舸权益"], ["permission", "shield", "权限申请"],
     ["about", "info", "关于我们"], ["quick", "quick", "快捷入口设置"],
     ["admin", "admin", "后台系统"], ["logout", "logout", "退出登录"],
-  ].filter(([id]) => !accountScoped || !["permission", "quick", "admin"].includes(id));
-  root.innerHTML = `<button class="account-trigger" type="button" id="accountTrigger" aria-label="个人中心菜单" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu" title="个人中心"><span class="account-trigger-copy"><strong>${escapeHtml(accountScoped ? account.name : account.organization)}</strong><small>演示账号</small></span><span class="account-trigger-avatar" aria-hidden="true">${accountIcon("person")}</span></button>
+  ].filter(([id]) => !accountScoped || (externalSession ? id !== "admin" : !["permission", "quick", "admin"].includes(id)));
+  root.innerHTML = `<button class="account-trigger" type="button" id="accountTrigger" aria-label="个人中心菜单" aria-haspopup="menu" aria-expanded="false" aria-controls="accountMenu" title="个人中心"><span class="account-trigger-copy"><strong>${escapeHtml(accountScoped ? account.name : account.organization)}</strong><small>${externalSession ? "账号" : "演示账号"}</small></span><span class="account-trigger-avatar" aria-hidden="true">${accountIcon("person")}</span></button>
     <div class="account-menu" id="accountPopover" hidden>
       <div class="account-summary">${avatar}<div class="account-summary-copy"><strong class="account-email">${escapeHtml(account.email)}</strong><p class="account-role">${escapeHtml(account.role)}</p></div></div>
       <div class="account-menu-items" id="accountMenu" role="menu" aria-label="账户操作">${items.map(([id, symbol, label]) => `<button class="account-menu-item" type="button" role="menuitem" tabindex="-1" data-account-action="${id}">${accountIcon(symbol)}<span>${label}</span></button>`).join("")}</div>
@@ -155,16 +156,22 @@
   function renderProfile() {
     const options = iam?.users().filter(user => user.status === "normal").map(user =>
       `<option value="${escapeHtml(user.id)}">${escapeHtml(user.nickname && user.nickname !== user.username ? `${user.nickname}（${user.username}）` : user.username)}</option>`).join("");
-    const switchForm = iam ? `<form class="account-form account-switch" id="accountSwitchForm">
+    const switchForm = iam && !externalSession ? `<form class="account-form account-switch" id="accountSwitchForm">
       <label class="account-field"><span>切换演示账号</span><select id="accountSwitchUser"><option value="">平台默认演示账号</option>${options}</select></label>
       <p class="account-feedback-status is-error" id="accountSwitchFeedback" role="status" hidden></p>
       </form>` : "";
-    renderDialog("个人中心", "查看当前演示账号与生效角色。", `<dl class="account-profile"><div><dt>登录账号</dt><dd>${escapeHtml(account.email)}</dd></div><div><dt>用户角色</dt><dd>${escapeHtml(account.role)}</dd></div><div><dt>${accountScoped ? "所属部门" : "所属单位"}</dt><dd>${escapeHtml(account.organization)}</dd></div>${accountScoped ? `<div><dt>账号状态</dt><dd>${escapeHtml(account.status)}</dd></div>` : ""}</dl>${switchForm}`,
-      iam ? '<button class="secondary-button" type="button" data-account-close>关闭</button><button class="primary-button" type="submit" form="accountSwitchForm">切换账号</button>' : "");
+    renderDialog("个人中心", externalSession ? "查看当前账号与生效角色。" : "查看当前演示账号与生效角色。", `<dl class="account-profile"><div><dt>登录账号</dt><dd>${escapeHtml(account.email)}</dd></div><div><dt>用户角色</dt><dd>${escapeHtml(account.role)}</dd></div><div><dt>${accountScoped ? "所属部门" : "所属单位"}</dt><dd>${escapeHtml(account.organization)}</dd></div>${accountScoped ? `<div><dt>账号状态</dt><dd>${escapeHtml(account.status)}</dd></div>` : ""}</dl>${switchForm}`,
+      iam && !externalSession ? '<button class="secondary-button" type="button" data-account-close>关闭</button><button class="primary-button" type="submit" form="accountSwitchForm">切换账号</button>' : "");
     const select = dialog.querySelector("#accountSwitchUser");
     if (select && accountScoped && account.status === "正常") select.value = accountId;
   }
   function switchAccount(id) {
+    if (externalSession) {
+      if (id) return;
+      try { window.sessionStorage.removeItem(policy.accountSessionKey); } catch { /* Local session may be unavailable. */ }
+      window.location.href = "./login.html";
+      return;
+    }
     try {
       if (id) window.sessionStorage.setItem(policy.accountSessionKey, id);
       else window.sessionStorage.removeItem(policy.accountSessionKey);
@@ -207,7 +214,7 @@
     dialogTrigger = source;
     closeMenu();
     if (action === "permission") {
-      window.BaigePermissionCenter?.open();
+      if (policy?.canApplyForFeatures !== false) window.BaigePermissionCenter?.open();
       return;
     }
     if (action === "library-rights") {
@@ -219,6 +226,7 @@
       return;
     }
     if (action === "admin") {
+      if (accountScoped) return;
       window.location.href = "./admin.html";
       return;
     }
@@ -234,7 +242,7 @@
     } else if (action === "feedback") {
       renderDialog("系统反馈", "告诉我们使用中遇到的问题或建议。", `<form class="account-form" id="accountFeedbackForm" novalidate><label class="account-field"><span class="account-field-label"><span>反馈内容（必填）</span><small id="accountFeedbackCount">${feedback.content.length} / 1000</small></span><textarea id="accountFeedbackContent" name="content" required maxlength="1000" placeholder="请描述遇到的问题、操作步骤或改进建议" aria-describedby="accountFeedbackHint accountFeedbackStatus">${escapeHtml(feedback.content)}</textarea></label><p class="account-feedback-hint" id="accountFeedbackHint">原型演示，反馈内容不会实际发送。</p><p class="account-feedback-status" id="accountFeedbackStatus" role="status" hidden></p></form>`, '<button class="secondary-button" type="button" data-account-close>取消</button><button class="primary-button" type="submit" form="accountFeedbackForm">提交反馈</button>');
     } else if (action === "logout") {
-      renderDialog("退出登录", "确认退出当前演示账户？", `<p class="account-exit-message">${accountScoped ? "退出后将返回平台默认演示账号。" : "此操作仅演示退出登录流程，可随时返回演示。"}</p>`, '<button class="secondary-button" type="button" data-account-close>取消</button><button class="primary-button" type="button" data-account-exit>确认退出</button>');
+      renderDialog("退出登录", externalSession ? "确认退出当前账号？" : "确认退出当前演示账户？", `<p class="account-exit-message">${externalSession ? "退出后将返回登录页。" : accountScoped ? "退出后将返回平台默认演示账号。" : "此操作仅演示退出登录流程，可随时返回演示。"}</p>`, '<button class="secondary-button" type="button" data-account-close>取消</button><button class="primary-button" type="button" data-account-exit>确认退出</button>');
     }
     if (!dialog.open) dialog.showModal();
     const initial = action === "feedback" ? dialog.querySelector("#accountFeedbackContent") : dialog.querySelector("#accountDialogTitle");
@@ -280,6 +288,7 @@
   dialog.addEventListener("submit", (event) => {
     if (event.target.id === "accountSwitchForm") {
       event.preventDefault();
+      if (externalSession) return;
       const selected = dialog.querySelector("#accountSwitchUser").value;
       if (selected && policy.accountFor(selected)?.status !== "normal") {
         const message = dialog.querySelector("#accountSwitchFeedback");

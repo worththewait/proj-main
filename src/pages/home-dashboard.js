@@ -3,6 +3,7 @@
   const {escapeHtml, icon} = window.BaigeUI;
   const config = window.BaigeHomeConfig;
   const access = window.BaigeHomeAccess;
+  const canApplyForFeatures = () => access.canApplyForFeatures ?? !access.roleScoped;
   const page = window.BaigePage;
   const question = document.querySelector('#quickQuestion');
   const quickForm = document.querySelector('#quickQuestionForm');
@@ -26,7 +27,7 @@
     for (const tab of commonTabs.querySelectorAll('[data-home-tab]')) tab.setAttribute('aria-pressed',String(tab.dataset.homeTab===selectedCommonTab));
     const mine=myFunctions();
     const ids=selectedCommonTab==='mine'?mine.ids:settings.recommendedIds;
-    const visibleIds=access.roleScoped?ids.filter(id=>{
+    const visibleIds=!canApplyForFeatures()?ids.filter(id=>{
       const item=candidateById.get(id);
       return item && access.canOpen(item.route,item.child);
     }):ids;
@@ -38,11 +39,12 @@
       const name=typeof custom.text==='string'&&custom.text.trim()&&custom.text.trim().length<=16?custom.text.trim():item.name;
       const state=access.status(item.route,item.child);
       const action={granted:'进入功能',locked:'申请权限',pending:'查看申请'}[state];
-      const status=state==='granted'?'':`<span class="home-access-tag${state==='pending'?' is-pending':''}">${state==='pending'?'待审批':'需申请'}</span>`;
+      const external=Boolean(window.BaigePermissions?.externalAccount);
+      const status=state==='granted'?'':`<span class="home-access-tag${state==='pending'?' is-pending':''}">${state==='pending'?(external?'审核中':'待审批'):(external?'待申请':'需申请')}</span>`;
       const image=window.BaigeHomeCardImages.isSafeImage(custom.image) && !window.BaigeFeatureConfig;
       const graphic=window.BaigeFeatureConfig ? window.BaigeFeatureConfig.iconMarkup(item) : image?`<img src="${escapeHtml(custom.image)}" alt="" width="48" height="48">`:(window.BaigeDirectoryIcons?.icon(item.icon)||icon(item.icon));
       return `<button class="home-common-card" type="button" data-tone="${item.tone}" data-home-route="${escapeHtml(item.route)}" data-home-child="${escapeHtml(item.child)}" aria-label="${escapeHtml(name)}，${action}"><span class="home-shortcut-icon${image?' is-custom':''}">${graphic}</span><span class="home-shortcut-name">${escapeHtml(name)}${status}</span><span class="home-shortcut-arrow" aria-hidden="true">${icon('arrow')}</span></button>`;
-    }).join('') || `<p class="home-recommend-empty">${access.roleScoped ? "暂无可用入口。" : "暂未配置推荐功能。"}</p>`;
+    }).join('') || `<p class="home-recommend-empty">${!canApplyForFeatures() ? "暂无可用入口。" : "暂未配置推荐功能。"}</p>`;
   }
   function refresh() {
     settings=config.read();
@@ -61,8 +63,8 @@
     questionFeedback.textContent = "";
   }
   function refreshQuestionAccess() {
-    if (!access.roleScoped || !quickSection) return;
-    quickSection.hidden = !access.canOpen("qa", "对话");
+    if (!quickSection) return;
+    quickSection.hidden = !canApplyForFeatures() && !access.canOpen("qa", "对话");
     if (quickSection.hidden) window.BaigeHomeKnowledge?.dismiss();
   }
 

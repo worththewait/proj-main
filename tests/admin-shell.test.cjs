@@ -10,7 +10,9 @@ test("back-office shell exposes data transfer alongside the existing navigation"
   const html = read("admin.html");
   assert.match(html, /id="adminNav"/);
   assert.match(html, /id="adminFrame"/);
-  assert.equal((html.match(/data-admin-view=/g) || []).length, 14);
+  assert.ok(html.includes('data-admin-view="registrations"'));
+  assert.ok(html.includes('data-admin-view="registration-organizations"'));
+  assert.match(html, /id="iamRoleApproval"/);
   assert.match(html, /data-admin-view="transfer"[^>]*>[\s\S]*?<span class="nav-label">数据摆渡<\/span>/);
   assert.match(html, />文件管理</);
   assert.match(html, />权限管理</);
@@ -41,6 +43,28 @@ test("back-office shell exposes data transfer alongside the existing navigation"
   assert.match(js, /"portal-news": \{ src: "pages\/portal-news-admin\.html\?embed=admin/);
   assert.match(js, /features: \{ src: `\$\{INTERFACE_SRC\}&view=features`/);
   assert.match(js, /settings: \{ src: `\$\{INTERFACE_SRC\}&view=settings`/);
+});
+
+test("organization jump keeps the original application ID across administrator views", () => {
+  const listeners = {};
+  const frame = { src: "", contentWindow: {}, getAttribute() { return this.src; } };
+  const actorSelect = { replaceChildren() {}, addEventListener() {} };
+  const nav = { querySelectorAll: () => [], addEventListener() {} };
+  const location = { hash: "#registration-organizations?request=registration-1", search: "" };
+  const document = {
+    body: { classList: { toggle() {} } },
+    querySelector: selector => ({ "#adminNav": nav, "#adminFrame": frame, "#iamActor": actorSelect })[selector],
+  };
+  const window = {
+    BaigeIamStore: { actor: () => ({ id: "admin", kind: "admin" }), actors: [] },
+    BaigeIamManagement: { mountRequestsDrawer: () => ({ open() {}, close() {} }) },
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+  };
+  vm.runInNewContext(read("admin.js"), { window, document, location, history: {}, URLSearchParams });
+  assert.match(frame.src, /view=organizations&request=registration-1/);
+  location.hash = "#registrations?request=registration-1";
+  listeners.hashchange();
+  assert.match(frame.src, /view=requests&request=registration-1/);
 });
 
 test("管理列表从原页面打开对应分类的我的申请", () => {

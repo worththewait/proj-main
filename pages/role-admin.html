@@ -68,7 +68,7 @@
       <p class="iam-role-change-notice" id="iamAddUsersChange" role="status" hidden></p>
       <div class="iam-select-users-table-wrap"><table class="iam-table iam-select-users-table"><thead><tr><th class="iam-assign-check"><input id="iamAddUsersAll" type="checkbox" aria-label="选择本页可分配的用户" /></th><th>用户名称</th><th>用户昵称</th><th>所属部门</th><th>手机号码</th><th>创建时间</th><th>状态</th></tr></thead><tbody id="iamAddUsersRows"></tbody></table></div>
       <div class="admin-pagination-footer is-dialog"><span id="iamAddUsersSummary" role="status"></span><nav class="admin-pagination" id="iamAddUsersPager" aria-label="候选用户分页"></nav></div>
-      <label class="iam-form-field iam-auth-reason"><span>申请原因 <em>*</em></span><textarea class="iam-input iam-reason-input" id="iamAddUsersReason" maxlength="240" placeholder="说明为这些用户授予角色的原因"></textarea></label>
+      <label class="iam-form-field iam-auth-reason" id="iamAddUsersReasonField"><span>申请原因 <em>*</em></span><textarea class="iam-input iam-reason-input" id="iamAddUsersReason" maxlength="240" placeholder="说明为这些用户授予角色的原因"></textarea></label>
       <p class="iam-form-feedback" id="iamAddUsersFeedback" role="status"></p>
     </div>
     <footer class="iam-dialog-foot"><button class="iam-btn" type="button" data-iam-close>取消</button><button class="iam-btn is-primary" type="button" id="iamAddUsersSave">提交授权申请</button></footer>
@@ -79,10 +79,10 @@
   <script src="../src/data.js?v=20261113-role-editor"></script>
   <script src="../src/feature-config.js?v=20261109-diagram-tools"></script>
   <script src="../src/iam-menu-catalog.js?v=20261113-menu-comparison"></script>
-  <script src="../src/iam-store.js?v=20261116-role-simple"></script>
+  <script src="../src/iam-store.js?v=20261127-external-registration"></script>
   <script src="../src/pages/iam-management.js?v=20261116-role-simple"></script>
   <script src="../src/pages/iam-role-menu-picker.js?v=20261113-menu-comparison"></script>
   <script src="../src/pages/admin-pagination.js?v=20261114"></script>
-  <script src="../src/pages/role-admin.js?v=20261116-role-members"></script>
+  <script src="../src/pages/role-admin.js?v=20261127-external-registration"></script>
 </body>
 </html>

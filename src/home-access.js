@@ -11,6 +11,7 @@
 
   const policy = window.BaigePermissions;
   const roleScoped = Boolean(policy.roleQuery);
+  const canApplyForFeatures = () => policy.canApplyForFeatures ?? !roleScoped;
   const permissionStore = window.BaigePermissionStore;
   const pendingApplications = new Set();
   const listeners = new Set();
@@ -20,6 +21,7 @@
   let restoreFocus = true;
   let requestVersion = 0;
   let busy = false;
+  let permissionReturnFocus = null;
 
   function target(route, child = "") {
     const item = navigation.find((entry) => entry.id === route);
@@ -38,11 +40,12 @@
   }
 
   function isPending(destination) {
-    if (roleScoped) return false;
+    if (!canApplyForFeatures()) return false;
     if (pendingApplications.has(destination.key)) return true;
     try {
-      return Boolean(permissionStore?.hasPending(
-        permissionStore.currentApplicant().email,
+      const applicant = permissionStore?.currentApplicant();
+      return Boolean(applicant && permissionStore.hasPending(
+        permissionStore.applicantKey?.(applicant) ?? applicant.email,
         destination.route,
         destination.scopeChild,
       ));
@@ -106,16 +109,18 @@
     if (!currentRequest) return;
     const pending = isPending(currentRequest);
     document.querySelector("#homeAccessTitle").textContent = pending ? "申请待审批" : "暂无该功能权限";
-    if (roleScoped) {
+    if (!canApplyForFeatures()) {
       description.textContent = `当前演示用户尚未获得「${currentRequest.name}」的访问权限。`;
       applyButton.hidden = true;
       feedback.textContent = "";
       return;
     }
+    applyButton.hidden = false;
     description.textContent = `你尚未获得「${currentRequest.name}」的使用权限，可申请开通后使用。`;
-    applyButton.disabled = pending || busy;
-    applyButton.textContent = pending ? "申请已提交" : busy ? "正在打开…" : "申请权限";
-    feedback.textContent = pending ? "模拟申请已提交，等待审批。此操作不会实际开通权限。" : "";
+    const canViewApplication = pending && Boolean(policy.externalAccount);
+    applyButton.disabled = busy || (pending && !canViewApplication);
+    applyButton.textContent = busy ? "正在打开…" : canViewApplication ? "查看申请" : pending ? "申请已提交" : "申请权限";
+    feedback.textContent = pending ? (policy.externalAccount ? "权限申请正在审核中，可在个人中心查看进度。" : "模拟申请已提交，等待审批。此操作不会实际开通权限。") : "";
   }
 
   function request(route, child = "", trigger = null) {
@@ -158,15 +163,20 @@
   }
 
   async function apply() {
-    if (roleScoped) return;
+    if (!canApplyForFeatures()) return;
     const destination = currentRequest;
-    if (!destination || busy || isPending(destination)) return;
+    if (!destination || busy || (isPending(destination) && !policy.externalAccount)) return;
     const integration = window.BaigeRequestAccess;
     if (typeof integration !== "function") {
       if (window.parent && window.parent !== window) {
         const application = { route: destination.route, child: destination.scopeChild, name: destination.name };
+        permissionReturnFocus = { element: returnFocus, identity: returnFocusIdentity };
+        close(false);
         window.parent.postMessage({ type: "baige:permission-apply", application }, "*");
-        feedback.textContent = "已打开个人中心权限申请，请继续填写并提交。";
+        return;
+      }
+      if (policy.externalAccount) {
+        feedback.textContent = "请从控制台个人中心管理权限申请。";
         return;
       }
       pendingApplications.add(destination.key);
@@ -219,22 +229,33 @@
   applyButton.addEventListener("click", apply);
 
   window.addEventListener?.("storage", (event) => {
-    if (event.key !== "baige.permission.requests.v1" && event.key !== "baige.permission.grants.v1") return;
-    listeners.forEach((callback) => {
-      try { callback({ route: "", child: "", status: "changed" }); } catch { /* noop */ }
-    });
+    if (event.key !== null && event.key !== "baige.permission.requests.v1" && event.key !== "baige.permission.grants.v1") return;
+    updateRoleAccess();
   });
   function updateRoleAccess() {
     if (currentRequest && policy.canOpen(currentRequest.route, currentRequest.child)) close(true);
+    else if (currentRequest) updateDialog();
     listeners.forEach((callback) => callback({ route: "", child: "", status: "changed" }));
   }
+  permissionStore?.subscribe?.(updateRoleAccess);
+  window.addEventListener?.("message", event => {
+    if (event.source !== window.parent || event.data?.type !== "baige:permission-return") return;
+    updateRoleAccess();
+    if (permissionReturnFocus) {
+      returnFocus = permissionReturnFocus.element;
+      returnFocusIdentity = permissionReturnFocus.identity;
+      resolveReturnFocus()?.focus({ preventScroll: true });
+      returnFocus = returnFocusIdentity = permissionReturnFocus = null;
+    }
+  });
   if (roleScoped) {
     window.BaigeIamStore?.subscribe(updateRoleAccess);
   }
 
   window.BaigeHomeAccess = Object.freeze({
     canOpen, roleScoped,
-    refresh() { if (roleScoped) updateRoleAccess(); },
+    get canApplyForFeatures() { return canApplyForFeatures(); },
+    refresh: updateRoleAccess,
     summary: policy.summary,
     status,
     navigate,

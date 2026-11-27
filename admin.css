@@ -4,6 +4,19 @@
 .admin-shell { height: 100dvh; }
 .admin-topbar { z-index: 40; }
 .admin-topbar-meta { display: flex; align-items: center; gap: 18px; flex-shrink: 0; }
+.admin-approval { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.admin-approval[hidden] { display: none; }
+.admin-approval input {
+  appearance: none; width: 29px; height: 16px; margin: 0; border-radius: 9px;
+  border: 1px solid var(--line-strong); background: var(--surface-subtle); cursor: inherit; position: relative;
+}
+.admin-approval input::after {
+  content: ""; position: absolute; inset: 2px auto auto 2px; width: 10px; height: 10px;
+  background: var(--muted); border-radius: 50%; transition: transform .15s var(--ease);
+}
+.admin-approval input:checked { background: var(--accent); border-color: var(--accent); }
+.admin-approval input:checked::after { background: var(--surface); transform: translateX(13px); }
+.admin-approval input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .admin-actor { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
 .admin-actor select {
   height: 32px;

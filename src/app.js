@@ -23,9 +23,20 @@
     ["数据标注平台", "pen"], ["爬虫平台", "branch"], ["数据中台", "database"],
   ]);
 
+  function navAccess(id, child = "") {
+    if (policy.canOpen(id, child)) return "";
+    const store = window.BaigePermissionStore;
+    const applicant = store?.currentApplicant();
+    const key = applicant && store.applicantKey?.(applicant);
+    const pending = key && store.hasPending(key, id, child);
+    const status = pending ? "审核中" : "待申请";
+    return `<span class="subnav-access">${status}</span>`;
+  }
+
   function renderNavigation() {
     const sections = new Set();
-    navRoot.innerHTML = navigation.filter((item) => !item.adminOnly && (policy.canOpen(item.id) || (!roleScoped && discoverableGroups.has(item.id)))).map((item) => {
+    const discoverAll = Boolean(policy.externalAccount);
+    navRoot.innerHTML = navigation.filter((item) => !item.adminOnly && (discoverAll || policy.canOpen(item.id) || (!roleScoped && discoverableGroups.has(item.id)))).map((item) => {
       const active = state.activeId === item.id;
       const expanded = state.expanded.has(item.id);
       // datasets exposes detail routes without showing eight items in the sidebar.
@@ -35,10 +46,11 @@
       sections.add(section);
       return `${sectionLabel ? `<div class="nav-section-label">${sectionLabel}</div>` : ""}<div class="nav-group">
         <button class="nav-item ${active ? "is-active" : ""}" data-nav="${item.id}" title="${item.label}" ${hasSubnav ? `aria-expanded="${expanded}" aria-controls="sub-${item.id}"` : ""} ${active && (!state.activeChild || !hasSubnav) ? 'aria-current="page"' : ""}>
-        ${icon(sidebarIcons[item.id] || item.icon)}<span class="nav-label">${item.label}</span>${hasSubnav ? `<span class="nav-chevron ${expanded ? "is-open" : ""}">${icon("chevron")}</span>` : ""}</button>
-        ${hasSubnav ? `<div class="subnav" id="sub-${item.id}" ${expanded ? "" : "hidden"}>${item.children.filter((child) => (!roleScoped && discoverableGroups.has(item.id)) || policy.canOpen(item.id, child)).map((child) => {
+        ${icon(sidebarIcons[item.id] || item.icon)}<span class="nav-label">${item.label}</span>${discoverAll ? navAccess(item.id) : ""}${hasSubnav ? `<span class="nav-chevron ${expanded ? "is-open" : ""}">${icon("chevron")}</span>` : ""}</button>
+        ${hasSubnav ? `<div class="subnav" id="sub-${item.id}" ${expanded ? "" : "hidden"}>${item.children.filter((child) => discoverAll || (!roleScoped && discoverableGroups.has(item.id)) || policy.canOpen(item.id, child)).map((child) => {
           const locked = !policy.canOpen(item.id, child);
-          return `<button class="subnav-item ${active && state.activeChild === child ? "is-active" : ""}" ${active && state.activeChild === child ? 'aria-current="page"' : ""} data-parent="${item.id}" data-child="${escapeHtml(child)}">${icon(childIcons.get(child) || item.icon)}<span class="nav-label">${escapeHtml(child)}</span>${locked ? '<span class="subnav-access">需申请</span>' : ""}</button>`;
+          const access = discoverAll ? navAccess(item.id, child) : locked ? '<span class="subnav-access">需申请</span>' : "";
+          return `<button class="subnav-item ${active && state.activeChild === child ? "is-active" : ""}" ${active && state.activeChild === child ? 'aria-current="page"' : ""} data-parent="${item.id}" data-child="${escapeHtml(child)}">${icon(childIcons.get(child) || item.icon)}<span class="nav-label">${escapeHtml(child)}</span>${access}</button>`;
         }).join("")}</div>` : ""}</div>`;
     }).join("");
   }
@@ -48,6 +60,20 @@
     if (!item) return null;
     const allowed = id === "smart-tools" ? tools.some((tool) => tool.name === child) : item.children?.includes(child);
     return { id, child: typeof child === "string" && allowed ? child : "" };
+  }
+
+  function openFeatureApplication(application, source) {
+    if (!policy.canApplyForFeatures || !window.BaigePermissionCenter || typeof application?.route !== "string") return false;
+    const { route, child = "" } = application;
+    const item = findNavItem(route);
+    if (!item || item.adminOnly || typeof child !== "string" || (child && !policy.childNames(route).includes(child))) return false;
+    window.BaigePermissionCenter.open({ route, child });
+    if (source) {
+      document.querySelector("#permissionCenterDialog")?.addEventListener("close", () => {
+        source.postMessage({ type: "baige:permission-return" }, "*");
+      }, { once: true });
+    }
+    return true;
   }
 
   function validQuestion(id, child, question) {
@@ -95,7 +121,8 @@
         const currentHash = `#${state.activeId}${state.activeChild ? `/${encodeURIComponent(state.activeChild)}` : ""}`;
         if (location.hash !== currentHash) window.history.replaceState(null, "", currentHash);
       }
-      window.alert(roleScoped ? `当前演示用户尚未获得「${name}」的访问权限。` : `「${name}」暂未开通。请前往首页的「了解平台功能」申请权限。`);
+      if (policy.externalAccount && openFeatureApplication({ route: route.id, child: route.child })) return;
+      window.alert(policy.canApplyForFeatures ? `「${name}」暂未开通。请前往首页的「了解平台功能」申请权限。` : `当前演示用户尚未获得「${name}」的访问权限。`);
       return;
     }
     const item = findNavItem(route.id);
@@ -160,6 +187,13 @@
   window.addEventListener("message", (event) => {
     const message = event.data;
     if (!message || typeof message !== "object") return;
+    if (message.type === "baige:permission-apply") {
+      const home = pages.get("home");
+      if (state.activeId === "home" && home && event.source === home.element.contentWindow) {
+        openFeatureApplication(message.application, home.element.contentWindow);
+      }
+      return;
+    }
     const page = pages.get(message.pageId);
     if (!page || event.source !== page.element.contentWindow) return;
     if (message.type === "baige:ready") {
@@ -288,6 +322,9 @@
     };
     updateAccountAccess();
     iam?.subscribe(updateAccountAccess);
+    window.addEventListener("baige:permission-store", () => {
+      if (policy.externalAccount) updateAccountAccess();
+    });
     window.addEventListener("pageshow", (event) => { if (event.persisted) updateAccountAccess(); });
   }
   const route = readRoute();

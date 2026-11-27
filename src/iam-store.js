@@ -3,6 +3,11 @@
 
   const KEY = "baige.iam.v1";
   const ACTOR_KEY = "baige.iam.actor.v1";
+  const EXTERNAL_DEFAULT_ROLE_ID = "external-registrant";
+  const internalEnvironment = /(?:^|[?&])environment=internal(?:&|$)/.test(window.location?.search || "");
+  const roleApprovalSetting = internalEnvironment ? "internalRoleApprovalEnabled" : "roleApprovalEnabled";
+  const roleApprovalEnabled = value => typeof value.settings[roleApprovalSetting] === "boolean"
+    ? value.settings[roleApprovalSetting] : internalEnvironment;
   const actors = Object.freeze([
     Object.freeze({ id: "iam-admin", name: "管理员", kind: "admin" }),
     Object.freeze({ id: "iam-reviewer", name: "审核员", kind: "reviewer", userId: "u-shen" }),
@@ -24,6 +29,7 @@
   const protectedRole = (role) => role.id === "1" || reservedRoleCode(role.code);
   const roleChangeTypes = new Set(["menus", "enable-role", "disable-role", "delete-role"]);
   let fallbackActor = actors[0].id;
+  let fallbackWrites = Promise.resolve();
 
   const DEPARTMENT_TREE = [
     { id: "root", name: "中国船舶综合经济技术研究院", children: [
@@ -42,6 +48,11 @@
     ] },
   ];
 
+  function externalDefaultRole() {
+    return { id: EXTERNAL_DEFAULT_ROLE_ID, name: "外网基础用户", code: EXTERNAL_DEFAULT_ROLE_ID, order: 99,
+      createdAt: now(), status: "normal", menuPermissions: ["home"], userIds: [] };
+  }
+
   function seedRoles() {
     return [
       { id: "3", name: "行业库涉密审核员", code: "review", order: 1, createdAt: "2023-12-25 21:30:41", status: "normal", menuPermissions: ["knowledge", "review"], userIds: [] },
@@ -54,6 +65,7 @@
       { id: "27690798629728", name: "管理员-智研通", code: "tenant-admin", order: 1, createdAt: "2026-10-14 17:35:18", status: "normal", menuPermissions: ["frontier"], userIds: [] },
       { id: "27869076387424", name: "演示测试", code: "showtest", order: 1, createdAt: "2026-10-22 19:01:55", status: "normal", menuPermissions: ["home"], userIds: [] },
       { id: "27224135432096", name: "行业知识库审核", code: "indkbaudit", order: 2, createdAt: "2026-09-23 15:13:35", status: "normal", menuPermissions: ["knowledge", "review"], userIds: [] },
+      externalDefaultRole(),
     ];
   }
 
@@ -76,7 +88,9 @@
     ];
   }
 
-  function defaults() { return { version: 1, users: seedUsers(), roles: seedRoles(), requests: [], events: [] }; }
+  function defaults() { return { version: 1, users: seedUsers(), roles: seedRoles(), requests: [], events: [],
+    migrations: { externalDefaultRole: true }, settings: { roleApprovalEnabled: false },
+    registration: { applications: [], organizations: [] } }; }
 
   function read() {
     try {
@@ -85,6 +99,15 @@
       if (parsed?.version !== 1 || !Array.isArray(parsed.users) || !Array.isArray(parsed.roles)) return defaults();
       parsed.requests = Array.isArray(parsed.requests) ? parsed.requests : [];
       parsed.events = Array.isArray(parsed.events) ? parsed.events : [];
+      parsed.settings = parsed.settings && typeof parsed.settings === "object" ? parsed.settings : {};
+      parsed.registration = parsed.registration && typeof parsed.registration === "object" ? parsed.registration : {};
+      parsed.registration.applications = Array.isArray(parsed.registration.applications) ? parsed.registration.applications : [];
+      parsed.registration.organizations = Array.isArray(parsed.registration.organizations) ? parsed.registration.organizations : [];
+      parsed.migrations = parsed.migrations && typeof parsed.migrations === "object" ? parsed.migrations : {};
+      if (!parsed.migrations.externalDefaultRole) {
+        if (!parsed.roles.some(role => role.id === EXTERNAL_DEFAULT_ROLE_ID)) parsed.roles.push(externalDefaultRole());
+        parsed.migrations.externalDefaultRole = true;
+      }
       return parsed;
     } catch { return defaults(); }
   }
@@ -110,13 +133,18 @@
       if (actor().id !== actorId) throw new Error("演示身份已切换，请重新操作。");
       return callback();
     };
-    if (!locks?.request) return Promise.resolve().then(run);
+    const fallback = () => {
+      const next = fallbackWrites.then(run);
+      fallbackWrites = next.catch(() => {});
+      return next;
+    };
+    if (!locks?.request) return fallback();
     let entered = false;
     return locks.request(KEY, () => {
       entered = true;
       return run();
     }).catch((error) => {
-      if (!entered && ["NotSupportedError", "SecurityError"].includes(error.name)) return run();
+      if (!entered && ["NotSupportedError", "SecurityError"].includes(error.name)) return fallback();
       throw error;
     });
   }
@@ -145,6 +173,39 @@
   function users() { return clone(read().users); }
   function roles() { return clone(read().roles); }
   function requests() { return clone(read().requests); }
+  const isRoleApprovalEnabled = () => roleApprovalEnabled(read());
+  function setRoleApprovalEnabled(enabled) {
+    const person = requireActor("admin");
+    if (typeof enabled !== "boolean") throw new Error("角色审批设置无效。");
+    const value = read();
+    value.settings[roleApprovalSetting] = enabled;
+    value.events.unshift({ type: "role-approval-configured", actor: person.id, at: now(), enabled,
+      environment: internalEnvironment ? "internal" : "external" });
+    write(value);
+    return enabled;
+  }
+
+  function registrationRead() { return clone(read().registration); }
+  function registrationTransaction(callback) {
+    return withWriteLock(async () => {
+      const value = read();
+      const result = await callback(value);
+      invalidateStale(value);
+      write(value);
+      return result === undefined ? undefined : clone(result);
+    });
+  }
+
+  function departmentTree() {
+    const external = read().registration.organizations.map(organization => ({
+      id: `external-org-${organization.id}`, name: organization.name, organizationId: organization.id,
+      children: (organization.departments || []).map(department => ({
+        id: `external-dept-${organization.id}-${department.id}`, name: department.name,
+        organizationId: organization.id, departmentId: department.id, departmentName: `${organization.name} / ${department.name}`,
+      })),
+    }));
+    return [...clone(DEPARTMENT_TREE), ...external];
+  }
   function isProtectedRole(id) {
     const role = findRole(read(), id);
     return Boolean(role && protectedRole(role));
@@ -406,7 +467,17 @@
       ...remove.map((pair) => membershipItem(value, pair, "remove")),
     ];
     if (new Set(items.map(pairKey)).size !== items.length) throw new Error("同一用户角色关系不能在一张申请中重复变更。");
-    return recordRequest(value, "membership", items, { source, reason });
+    if (roleApprovalEnabled(value)) return recordRequest(value, "membership", items, { source, reason });
+    invalidateStale(value);
+    checkRequestConflict(value, items);
+    const before = impact(value, "membership", items);
+    for (const item of items) applyMembership(value, item, item.operation === "add");
+    value.events.unshift({
+      id: uid("iam-event"), type: "membership-saved", actor: actor().id, createdAt: now(),
+      source: text(source), reason: text(reason), items, impact: before,
+    });
+    invalidateStale(value);
+    return null;
   }
 
   function requestMembership(input) {
@@ -423,6 +494,12 @@
       id: uid("u"), createdAt: now(), roleIds: [], status: status === "disabled" ? "disabled" : "normal",
       username, nickname, department, phone, email, gender, position, remark,
     };
+    const organization = value.registration.organizations.find(organization =>
+      organization.departments?.some(candidate => `${organization.name} / ${candidate.name}` === department));
+    if (organization) {
+      user.organizationId = organization.id;
+      user.departmentId = organization.departments.find(item => `${organization.name} / ${item.name}` === department).id;
+    }
     value.users.unshift(user);
     return user;
   }
@@ -441,10 +518,21 @@
 
   function addUser(input, roleIds, meta) { return createUserWithRequest(input, roleIds, meta).user; }
 
-  function applyUserDetails(user, patch) {
+  function applyUserDetails(user, patch, value) {
     if (Object.hasOwn(patch, "roleIds")) throw new Error("角色变更须提交授权审批。");
     if (patch.status !== undefined && patch.status !== user.status) {
       throw new Error("用户状态变更须提交审批。");
+    }
+    if (Object.hasOwn(patch, "department") && patch.department !== user.department) {
+      const organization = value.registration.organizations.find(organization =>
+        organization.departments?.some(department => `${organization.name} / ${department.name}` === patch.department));
+      if (organization) {
+        user.organizationId = organization.id;
+        user.departmentId = organization.departments.find(department => `${organization.name} / ${department.name}` === patch.department).id;
+      } else {
+        delete user.organizationId;
+        delete user.departmentId;
+      }
     }
     for (const key of ["username", "nickname", "department", "phone", "email", "gender", "position", "remark"]) {
       if (Object.hasOwn(patch, key)) user[key] = patch[key];
@@ -456,7 +544,7 @@
     const value = read();
     const user = findUser(value, id);
     if (!user) return false;
-    applyUserDetails(user, patch);
+    applyUserDetails(user, patch, value);
     invalidateStale(value);
     write(value);
     return true;
@@ -471,9 +559,9 @@
     if (changed && originalRoles && JSON.stringify(ids(originalRoles)) !== JSON.stringify(ids(user.roleIds))) {
       throw new Error("用户角色已更新，请重新打开后再编辑。");
     }
-    if (changed && !text(reason)) throw new Error("请填写申请原因。");
+    if (changed && roleApprovalEnabled(value) && !text(reason)) throw new Error("请填写申请原因。");
     if ([...add, ...remove].some(pair => pair.userId !== id)) throw new Error("只能编辑当前用户的角色。");
-    applyUserDetails(user, patch);
+    applyUserDetails(user, patch, value);
     const request = changed ? membershipRequest(value, { add, remove, source, reason }) : null;
     invalidateStale(value);
     write(value);
@@ -807,7 +895,8 @@
   });
 
   window.BaigeIamStore = Object.freeze({
-    KEY, ACTOR_KEY, DEPARTMENT_TREE, actors, actor, setActor, withWriteLock,
+    KEY, ACTOR_KEY, EXTERNAL_DEFAULT_ROLE_ID, get DEPARTMENT_TREE() { return departmentTree(); }, actors, actor, setActor, withWriteLock,
+    isRoleApprovalEnabled, setRoleApprovalEnabled, registrationRead, registrationTransaction,
     users, roles, requests, effectiveMenus, changedUserIdentities, isProtectedRole, isProtectedUser, isPrivilegedMenu,
     addUser, createUserWithRequest, updateUser, saveUserEdit, removeUser, toggleUser, addRole, updateRole, removeRole, toggleRole,
     requestMembership, changeRoleMenus, previewRoleChange, saveRoleEdit, requestLifecycle, requestEnable, userStatusRequiresApproval, pendingRoleChange,
