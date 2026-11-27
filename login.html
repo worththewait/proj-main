@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录 · 百舸数智平台</title>
+  <link rel="stylesheet" href="./login.css?v=20261127-login">
+</head>
+<body class="lg-page">
+  <div class="lg-bg" aria-hidden="true">
+    <span class="lg-glow lg-glow-a"></span>
+    <span class="lg-glow lg-glow-b"></span>
+    <div class="lg-scene">
+      <div class="lg-board">
+        <span class="lg-spark lg-spark-a"></span>
+        <span class="lg-spark lg-spark-b"></span>
+        <span class="lg-chip lg-chip-1">文档问答</span>
+        <span class="lg-chip lg-chip-2">数据分析</span>
+        <span class="lg-chip lg-chip-3">数据处理</span>
+        <span class="lg-chip lg-chip-4">知识检索</span>
+        <span class="lg-chip lg-chip-5">智能写作</span>
+        <div class="lg-ai">
+          <span class="lg-ai-halo"></span>
+          <strong>AI</strong>
+          <small>百舸大模型</small>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <header class="lg-brand">
+    <img class="lg-brand-mark" src="./assets/baige-logo.svg" alt="" width="26" height="30">
+    <span class="lg-brand-name">百舸</span>
+  </header>
+
+  <main class="lg-main">
+    <section class="lg-hero" aria-label="平台介绍">
+      <span class="lg-badge">百舸</span>
+      <h1>欢迎使用百舸<br>行业大数据平台</h1>
+    </section>
+
+    <section class="lg-card" aria-label="账号登录">
+      <!-- 登录 -->
+      <div class="lg-view" id="lgLoginView">
+        <div class="lg-tabs" role="tablist" aria-label="登录方式">
+          <button class="lg-tab" type="button" role="tab" aria-selected="false" data-mode="phone">
+            <svg class="lg-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.6 18.4h2.8"/></svg>
+            手机号登录
+          </button>
+          <button class="lg-tab is-active" type="button" role="tab" aria-selected="true" data-mode="email">
+            <svg class="lg-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.2"/><path d="m3.4 6.6 8.6 6.2 8.6-6.2"/></svg>
+            邮箱登录
+          </button>
+        </div>
+
+        <form class="lg-form" id="lgLoginForm" novalidate>
+          <div class="lg-field" data-mode-only="email">
+            <label for="lgEmail">邮箱</label>
+            <div class="lg-input">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.2"/><path d="m3.4 6.6 8.6 6.2 8.6-6.2"/></svg>
+              <input id="lgEmail" name="email" type="text" placeholder="请输入邮箱" autocomplete="username">
+            </div>
+            <p class="lg-error" data-error="email"></p>
+          </div>
+
+          <div class="lg-field" data-mode-only="phone" hidden>
+            <label for="lgPhone">手机号</label>
+            <div class="lg-input">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.6 18.4h2.8"/></svg>
+              <input id="lgPhone" name="phone" type="tel" inputmode="numeric" maxlength="11" placeholder="请输入手机号" autocomplete="tel">
+            </div>
+            <p class="lg-error" data-error="phone"></p>
+          </div>
+
+          <div class="lg-field" data-mode-only="email">
+            <label for="lgPassword">密码</label>
+            <div class="lg-input">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>
+              <input id="lgPassword" name="password" type="password" placeholder="请输入密码" autocomplete="current-password">
+              <button class="lg-eye" type="button" id="lgEye" aria-label="显示密码" title="显示密码">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M2 12s3.6-6.2 10-6.2S22 12 22 12s-3.6 6.2-10 6.2S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></svg>
+              </button>
+            </div>
+            <p class="lg-error" data-error="password"></p>
+          </div>
+
+          <div class="lg-field" data-mode-only="phone" hidden>
+            <label for="lgPhoneCode">验证码</label>
+            <div class="lg-row-input">
+              <div class="lg-input">
+                <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16v12H4Z"/><path d="m4 8 4 4 8-8" opacity=".0"/><path d="M8 12h8"/></svg>
+                <input id="lgPhoneCode" name="phoneCode" type="text" inputmode="numeric" maxlength="6" placeholder="请输入验证码" autocomplete="one-time-code">
+              </div>
+              <button class="lg-code" type="button" id="lgSendLoginCode">获取验证码</button>
+            </div>
+            <p class="lg-error" data-error="phoneCode"></p>
+          </div>
+
+          <div class="lg-field" data-mode-only="email">
+            <label for="lgCaptcha">验证码</label>
+            <div class="lg-row-input">
+              <div class="lg-input">
+                <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16v12H4Z"/><path d="M8 12h8"/></svg>
+                <input id="lgCaptcha" name="captcha" type="text" maxlength="4" placeholder="请输入图片验证码" autocomplete="off">
+              </div>
+              <button class="lg-captcha" type="button" id="lgCaptchaBtn" aria-label="换一张验证码" title="换一张">
+                <span class="lg-captcha-art" id="lgCaptchaArt"></span>
+              </button>
+            </div>
+            <p class="lg-error" data-error="captcha"></p>
+          </div>
+
+          <div class="lg-row">
+            <label class="lg-check"><input type="checkbox" id="lgRemember"><span>记住我</span></label>
+            <button class="lg-link" type="button" id="lgForgot">忘记密码?</button>
+          </div>
+
+          <button class="lg-submit" type="submit" id="lgLoginBtn">登录</button>
+          <p class="lg-foot">还没有账号？<button class="lg-link" type="button" id="lgToRegister">立即注册</button></p>
+        </form>
+      </div>
+
+      <!-- 注册 -->
+      <div class="lg-view" id="lgRegisterView" hidden>
+        <h2 class="lg-reg-title">注册账号</h2>
+        <p class="lg-reg-sub">创建您的百舸平台账号</p>
+
+        <form class="lg-form" id="lgRegisterForm" novalidate>
+          <div class="lg-field">
+            <label for="lgRegEmail">邮箱</label>
+            <div class="lg-input">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="2.2"/><path d="m3.4 6.6 8.6 6.2 8.6-6.2"/></svg>
+              <input id="lgRegEmail" name="email" type="text" placeholder="请输入邮箱" autocomplete="username">
+            </div>
+            <p class="lg-error" data-error="regEmail"></p>
+          </div>
+
+          <div class="lg-field">
+            <label for="lgRegPhone">手机号</label>
+            <div class="lg-input">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.4"/><path d="M10.6 18.4h2.8"/></svg>
+              <input id="lgRegPhone" name="phone" type="tel" inputmode="numeric" maxlength="11" placeholder="请输入手机号" autocomplete="tel">
+            </div>
+            <p class="lg-error" data-error="regPhone"></p>
+          </div>
+
+          <div class="lg-field">
+            <label for="lgRegCode">验证码</label>
+            <div class="lg-row-input">
+              <div class="lg-input">
+                <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16v12H4Z"/><path d="M8 12h8"/></svg>
+                <input id="lgRegCode" name="code" type="text" inputmode="numeric" maxlength="6" placeholder="请输入验证码" autocomplete="one-time-code">
+              </div>
+              <button class="lg-code" type="button" id="lgSendRegCode">获取验证码</button>
+            </div>
+            <p class="lg-error" data-error="regCode"></p>
+          </div>
+
+          <div class="lg-field">
+            <label for="lgRegPassword">密码</label>
+            <div class="lg-input">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>
+              <input id="lgRegPassword" name="password" type="password" maxlength="20" placeholder="请输入密码（8–20 位）" autocomplete="new-password">
+            </div>
+            <p class="lg-hint">需包含大小写字母、特殊字符、数字中的至少 3 种，8–20 位</p>
+            <p class="lg-error" data-error="regPassword"></p>
+          </div>
+
+          <button class="lg-submit" type="submit" id="lgRegisterBtn">注册</button>
+          <p class="lg-foot">已有账号？<button class="lg-link" type="button" id="lgToLogin">立即登录</button></p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="lg-tech" aria-label="技术栈">csv　达梦　Excel　系统反馈　MySQL　Oracle　PostgreSQL　Server</footer>
+  <div class="lg-toast" id="lgToast" role="status" hidden></div>
+
+  <script src="./src/login.js?v=20261127-login"></script>
+</body>
+</html>

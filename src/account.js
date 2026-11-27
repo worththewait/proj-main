@@ -255,11 +255,12 @@
       dialog.querySelector(".notice-list-item.is-active")?.focus({ preventScroll: true });
       return;
     }
+    if (event.target.closest("[data-account-goto-login]")) { window.location.href = "./login.html"; return; }
     if (event.target.closest("[data-account-close]")) dialog.close();
     else if (event.target.closest("[data-account-feedback]")) openDialog("feedback", dialogTrigger);
     else if (event.target.closest("[data-account-exit]")) {
       if (accountScoped) { switchAccount(""); return; }
-      renderDialog("已退出演示", "退出登录流程演示已完成。", '<p class="account-exit-message">点击下方按钮返回平台，继续查看原型。</p>', '<button class="primary-button" type="button" data-account-close>返回演示</button>');
+      renderDialog("已退出演示", "退出登录流程演示已完成。", '<p class="account-exit-message">可前往登录页重新登录，或返回平台继续查看原型。</p>', '<button class="secondary-button" type="button" data-account-close>返回演示</button><button class="primary-button" type="button" data-account-goto-login>前往登录页</button>');
       dialog.querySelector("[data-account-close]").focus({ preventScroll: true });
     }
   });
