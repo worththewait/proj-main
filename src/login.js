@@ -183,21 +183,35 @@
     event.preventDefault();
     clearErrors();
     const email = $("#lgRegEmail").value.trim();
+    const password = $("#lgRegPassword").value;
     const phone = $("#lgRegPhone").value.trim();
     const code = $("#lgRegCode").value.trim();
-    const password = $("#lgRegPassword").value;
+    const org = $("#lgRegOrg").value.trim();
+    const dept = $("#lgRegDept").value.trim();
     let ok = true;
 
+    /* 校验顺序与表单从上到下一一对应：邮箱 → 密码 → 手机号 → 验证码 → 企业 → 部门 → 协议。 */
     if (!email) { setError("regEmail", "请输入邮箱"); ok = false; }
     else if (!EMAIL_RE.test(email)) { setError("regEmail", "邮箱格式不正确"); ok = false; }
-    if (!PHONE_RE.test(phone)) { setError("regPhone", "请输入正确的 11 位手机号"); ok = false; }
-    if (!code) { setError("regCode", "请输入验证码"); ok = false; }
-    else if (!state.regCode) { setError("regCode", "请先获取验证码"); ok = false; }
-    else if (code !== state.regCode) { setError("regCode", "验证码不正确"); ok = false; }
+
     if (!passwordStrength(password)) {
       setError("regPassword", "密码需 8–20 位，且包含大小写字母、数字、特殊字符中的至少 3 种");
       ok = false;
     }
+
+    if (!PHONE_RE.test(phone)) { setError("regPhone", "请输入正确的 11 位手机号"); ok = false; }
+
+    if (!code) { setError("regCode", "请输入验证码"); ok = false; }
+    else if (!state.regCode) { setError("regCode", "请先获取验证码"); ok = false; }
+    else if (code !== state.regCode) { setError("regCode", "验证码不正确"); ok = false; }
+
+    if (!org) { setError("regOrg", "请输入企业名称"); ok = false; }
+    else if (org.length < 2) { setError("regOrg", "企业名称至少 2 个字"); ok = false; }
+    if (!dept) { setError("regDept", "请输入部门名称"); ok = false; }
+    else if (dept.length < 2) { setError("regDept", "部门名称至少 2 个字"); ok = false; }
+
+    if (!$("#lgAgree").checked) { setError("agree", "请先阅读并同意用户协议和隐私政策"); ok = false; }
+
     if (!ok) return;
 
     const button = $("#lgRegisterBtn");
@@ -208,6 +222,7 @@
       button.textContent = "注册";
       $("#lgEmail").value = email;
       $("#lgPassword").value = "";
+      $("#lgAgree").checked = false;
       showView("login");
       setMode("email");
       toast("注册成功，请使用该邮箱登录");
@@ -235,6 +250,14 @@
   $("#lgForgot").addEventListener("click", () => toast("演示原型：请联系平台管理员重置密码"));
   $("#lgToRegister").addEventListener("click", () => showView("register"));
   $("#lgToLogin").addEventListener("click", () => showView("login"));
+
+  $("#lgAgree").addEventListener("change", () => setError("agree", ""));
+  document.querySelectorAll("[data-doc]").forEach((link) => {
+    link.addEventListener("click", (event) => {
+      event.preventDefault();
+      toast(link.dataset.doc === "terms" ? "演示原型：用户协议内容待接入" : "演示原型：隐私政策内容待接入");
+    });
+  });
 
   $("#lgLoginForm").addEventListener("submit", submitLogin);
   $("#lgRegisterForm").addEventListener("submit", submitRegister);

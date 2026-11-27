@@ -125,7 +125,9 @@
         <h2 class="lg-reg-title">注册账号</h2>
         <p class="lg-reg-sub">创建您的百舸平台账号</p>
 
-        <form class="lg-form" id="lgRegisterForm" novalidate>
+        <form class="lg-form lg-form--register" id="lgRegisterForm" novalidate>
+          <p class="lg-section">账号信息</p>
+
           <div class="lg-field">
             <label for="lgRegEmail">邮箱</label>
             <div class="lg-input">
@@ -133,6 +135,16 @@
               <input id="lgRegEmail" name="email" type="text" placeholder="请输入邮箱" autocomplete="username">
             </div>
             <p class="lg-error" data-error="regEmail"></p>
+          </div>
+
+          <div class="lg-field">
+            <label for="lgRegPassword">密码</label>
+            <div class="lg-input">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>
+              <input id="lgRegPassword" name="password" type="password" maxlength="20" placeholder="请输入密码（8–20 位）" autocomplete="new-password">
+            </div>
+            <p class="lg-hint">需包含大小写字母、特殊字符、数字中的至少 3 种，8–20 位</p>
+            <p class="lg-error" data-error="regPassword"></p>
           </div>
 
           <div class="lg-field">
@@ -156,15 +168,31 @@
             <p class="lg-error" data-error="regCode"></p>
           </div>
 
+          <p class="lg-section">企业信息</p>
+
           <div class="lg-field">
-            <label for="lgRegPassword">密码</label>
+            <label for="lgRegOrg">企业</label>
             <div class="lg-input">
-              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>
-              <input id="lgRegPassword" name="password" type="password" maxlength="20" placeholder="请输入密码（8–20 位）" autocomplete="new-password">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21V6a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v15"/><path d="M14 10h4a2 2 0 0 1 2 2v9"/><path d="M2 21h20"/><path d="M7 8h2M7 12h2M7 16h2"/></svg>
+              <input id="lgRegOrg" name="org" type="text" maxlength="40" placeholder="请输入企业名称" autocomplete="organization">
             </div>
-            <p class="lg-hint">需包含大小写字母、特殊字符、数字中的至少 3 种，8–20 位</p>
-            <p class="lg-error" data-error="regPassword"></p>
+            <p class="lg-error" data-error="regOrg"></p>
           </div>
+
+          <div class="lg-field">
+            <label for="lgRegDept">部门</label>
+            <div class="lg-input">
+              <svg class="lg-input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 20a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9.5" r="2.4"/><path d="M15 20a4.6 4.6 0 0 1 6.2-4.2"/></svg>
+              <input id="lgRegDept" name="dept" type="text" maxlength="30" placeholder="请输入部门名称" autocomplete="organization-title">
+            </div>
+            <p class="lg-error" data-error="regDept"></p>
+          </div>
+
+          <label class="lg-agree">
+            <input type="checkbox" id="lgAgree">
+            <span>我已阅读并同意<a href="#" data-doc="terms">《用户协议》</a>和<a href="#" data-doc="privacy">《隐私政策》</a></span>
+          </label>
+          <p class="lg-error" data-error="agree"></p>
 
           <button class="lg-submit" type="submit" id="lgRegisterBtn">注册</button>
           <p class="lg-foot">已有账号？<button class="lg-link" type="button" id="lgToLogin">立即登录</button></p>

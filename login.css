@@ -350,6 +350,35 @@ body.lg-page {
   text-align: right;
 }
 
+/* 注册表单：分「账号信息 / 企业信息」两段，并附协议勾选 */
+.lg-form--register { gap: 13px; }
+
+.lg-section {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0 -3px;
+  color: #8a94a6;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .04em;
+}
+.lg-section::after { content: ""; flex: 1; height: 1px; background: #eef1f6; }
+
+.lg-agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 2px;
+  color: #6b7688;
+  font-size: 12px;
+  line-height: 1.6;
+  cursor: pointer;
+}
+.lg-agree input { flex: none; width: 14px; height: 14px; margin: 2px 0 0; accent-color: var(--lg-accent); }
+.lg-agree a { color: var(--lg-accent); text-decoration: none; }
+.lg-agree a:hover { text-decoration: underline; }
+
 .lg-toast {
   position: fixed;
   left: 50%;
