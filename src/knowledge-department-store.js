@@ -2,6 +2,7 @@
 (() => {
   "use strict";
 
+  const { normalize: normalizeDescription } = window.BaigeKnowledgeDescriptionLimit;
   const KEY = "baige.knowledge.department.v1";
   const OWNER = "系统管理员";
   const ORG = "中国船舶综合经济技术研究院";
@@ -128,7 +129,12 @@
     return next;
   }
 
-  const all = () => read().map((item) => ({ ...item, qaPersons: [...(item.qaPersons || [])], qaDepts: [...(item.qaDepts || [])] }));
+  const all = () => read().map((item) => ({
+    ...item,
+    enabled: item.enabled !== false,
+    qaPersons: [...(item.qaPersons || [])],
+    qaDepts: [...(item.qaDepts || [])],
+  }));
   const find = (id) => all().find((item) => String(item.id) === String(id)) || null;
 
   function now() {
@@ -143,10 +149,11 @@
       id: `kbd-${Date.now()}`,
       name: String(payload.name || "").trim(),
       dept: DEPTS.includes(payload.dept) ? payload.dept : DEPTS[0],
-      desc: String(payload.desc || "").trim(),
+      desc: normalizeDescription(payload.desc),
       owner: OWNER,
       count: 0,
       updatedAt: now(),
+      enabled: true,
       icon: ICONS.some((icon) => icon.key === payload.icon) ? payload.icon : ICONS[0].key,
       tone: ICONS.some((icon) => icon.tone === payload.tone) ? payload.tone : ICONS[0].tone,
       qaScope: "all",
@@ -162,7 +169,8 @@
     const list = all();
     const index = list.findIndex((item) => String(item.id) === String(id));
     if (index < 0) return null;
-    list[index] = { ...list[index], ...patch, id: list[index].id };
+    const details = Object.hasOwn(patch, "desc") ? { ...patch, desc: normalizeDescription(patch.desc) } : patch;
+    list[index] = { ...list[index], ...details, id: list[index].id };
     save(list);
     return list[index];
   }

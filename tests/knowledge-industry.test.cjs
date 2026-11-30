@@ -16,6 +16,8 @@ function boot() {
     removeItem: (key) => memory.delete(key),
   };
   const context = vm.createContext({ window, localStorage, console, JSON, Math, Number, String, Object, Array, Date, CustomEvent });
+  const descriptionLimit = "src/knowledge-description-limit.js";
+  vm.runInContext(read(descriptionLimit), context, { filename: descriptionLimit });
   vm.runInContext(read("src/knowledge-industry-store.js"), context, { filename: "knowledge-industry-store.js" });
   return { store: window.BaigeKnowledgeIndustryStore, memory };
 }
@@ -68,7 +70,30 @@ test("页面脚本具备搜索、筛选、分页与卡片菜单", () => {
   assert.match(js, /item\.name\.toLowerCase\(\)\.includes\(keyword\)/);
   assert.match(js, /state\.filter === "mine"/);
   assert.match(js, /Math\.ceil\(list\.length \/ state\.size\)/);
-  assert.match(js, /data-menu="rename"|action === "rename"/);
+  assert.match(read("pages/knowledge-industry.html"), /data-menu="edit">编辑</);
   assert.match(js, /window\.confirm/);
   assert.match(js, /BaigeKnowledgeIndustryStore/);
+});
+
+test("行业知识库停用后可重新启用，旧记录默认为启用", () => {
+  const { store, memory } = boot();
+  const original = store.find("kb-1");
+  assert.equal(original.enabled, true);
+  store.update(original.id, { enabled: false });
+  assert.equal(store.find(original.id).enabled, false);
+  assert.equal(JSON.parse(memory.get(store.KEY))[0].enabled, false);
+  assert.equal(store.find(original.id).count, original.count);
+  store.update(original.id, { enabled: true });
+  assert.equal(store.find(original.id).enabled, true);
+});
+
+test("行业知识库新建与更新允许 1000 字，并拒绝更长的描述", () => {
+  const { store } = boot();
+  const desc = "船".repeat(1000);
+  const item = store.add({ name: "千字测试", desc });
+  assert.equal(store.find(item.id).desc, desc);
+  assert.throws(() => store.add({ name: "超长测试", desc: desc + "舶" }), /1000/);
+  assert.throws(() => store.update(item.id, { desc: desc + "舶" }), /1000/);
+  assert.equal(store.find(item.id).desc, desc);
+  assert.equal(store.update(item.id, { desc: "舶" + desc.slice(1) }).desc.length, 1000);
 });

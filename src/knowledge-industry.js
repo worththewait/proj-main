@@ -6,19 +6,22 @@
   if (!store) return;
 
   const $ = (sel) => document.querySelector(sel);
+  const cards = window.BaigeKnowledgeAdminCards;
   const grid = $("#kiGrid");
   const empty = $("#kiEmpty");
   const total = $("#kiTotal");
   const toastEl = $("#kiToast");
   const modal = $("#kiModal");
   const mask = $("#kiMask");
-  const menu = $("#kiMenu");
+  const description = $("#kiDesc");
+  const formError = $("#kiError");
+  const { MAX_LENGTH, LIMIT_MESSAGE, bindField } = window.BaigeKnowledgeDescriptionLimit;
+  const syncDescription = bindField(description, $("#kiCount"), length => {
+    if (length <= MAX_LENGTH && formError.textContent === LIMIT_MESSAGE) formError.textContent = "";
+  });
 
-  const state = { filter: "all", keyword: "", page: 1, size: 12, editing: null, menuId: "" };
+  const state = { filter: "all", keyword: "", page: 1, size: 12, editing: null };
 
-  const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
-  const CLOCK = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
-  const DOTS = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>';
 
   let toastTimer = 0;
   function toast(message) {
@@ -37,33 +40,15 @@
     });
   }
 
-  function cardHTML(item) {
-    const name = escapeHtml(item.name);
-    const desc = escapeHtml(item.desc || "");
-    return `<article class="ki-card" data-id="${escapeHtml(item.id)}">
-      <div class="ki-card-top">
-        <span class="ki-icon" aria-hidden="true">${window.BaigeUI ? window.BaigeUI.icon("folder") : ""}</span>
-        <div class="ki-copy">
-          <h3 class="ki-name" title="${name}">${name}</h3>
-          ${desc ? `<p class="ki-desc">${desc}</p>` : ""}
-        </div>
-      </div>
-      <div class="ki-meta"><b>${escapeHtml(item.owner)}</b><span>${Number(item.count) || 0} 篇文档</span></div>
-      <div class="ki-foot-row">
-        <span class="ki-time">${CLOCK}${escapeHtml(item.updatedAt)}</span>
-        <button class="ki-more" type="button" data-more="${escapeHtml(item.id)}" aria-label="更多操作">${DOTS}</button>
-      </div>
-    </article>`;
-  }
-
   function render() {
+    cardMenu.close();
     const list = filtered();
     const pages = Math.max(1, Math.ceil(list.length / state.size));
     if (state.page > pages) state.page = pages;
     const start = (state.page - 1) * state.size;
     const pageItems = list.slice(start, start + state.size);
 
-    grid.innerHTML = pageItems.map(cardHTML).join("");
+    grid.innerHTML = pageItems.map(item => cards.card(item, "kiMenu")).join("");
     grid.hidden = pageItems.length === 0;
     empty.hidden = pageItems.length > 0;
 
@@ -85,20 +70,22 @@
     render();
   }
 
-  /* 新建 / 重命名 */
+  /* 新建 / 编辑 */
   function openModal(id) {
-    closeMenu();
-    state.editing = id || null;
+    cardMenu.close();
     const item = id ? store.find(id) : null;
-    $("#kiModalTitle").textContent = id ? "重命名知识库" : "新建知识库";
+    if (id && !item) return;
+    state.editing = id || null;
+    $("#kiModalTitle").textContent = id ? "编辑知识库" : "新建知识库";
     $("#kiSave").textContent = id ? "保存" : "创建";
     $("#kiName").value = item ? item.name : "";
-    $("#kiDesc").value = item ? item.desc : "";
-    $("#kiError").textContent = "";
-    updateCount();
+    description.value = item?.desc ?? "";
+    formError.textContent = "";
     modal.hidden = false;
     mask.hidden = false;
     document.body.style.overflow = "hidden";
+    syncDescription();
+    modal.querySelector(".ki-modal-body").scrollTop = 0;
     $("#kiName").focus();
   }
 
@@ -106,33 +93,39 @@
     modal.hidden = true;
     mask.hidden = true;
     document.body.style.overflow = "";
+    const editing = state.editing;
     state.editing = null;
-  }
-
-  function updateCount() {
-    const length = Array.from($("#kiDesc").value).length;
-    $("#kiCount").textContent = `${length} / 200`;
+    if (!editing || !cardMenu.focusMore(editing)) $("#kiNew").focus({ preventScroll: true });
   }
 
   function submit(event) {
     if (event) event.preventDefault();
     const name = $("#kiName").value.trim();
-    const desc = $("#kiDesc").value.trim();
+    const desc = description.value;
     if (!name) {
-      $("#kiError").textContent = "请填写知识库名称";
+      formError.textContent = "请填写知识库名称";
       $("#kiName").focus();
+      return;
+    }
+    if (desc.length > MAX_LENGTH) {
+      syncDescription();
+      formError.textContent = LIMIT_MESSAGE;
+      description.focus();
       return;
     }
     const duplicate = store.all().some((item) => item.name === name && item.id !== state.editing);
     if (duplicate) {
-      $("#kiError").textContent = "已存在同名知识库，请换一个名称";
+      formError.textContent = "已存在同名知识库，请换一个名称";
       $("#kiName").focus();
       return;
     }
     if (state.editing) {
-      store.update(state.editing, { name, desc });
-      closeModal();
+      if (!store.update(state.editing, { name, desc })) {
+        formError.textContent = "该知识库已被删除";
+        return;
+      }
       render();
+      closeModal();
       toast("知识库已更新");
       return;
     }
@@ -152,25 +145,6 @@
   }
 
   /* 卡片菜单 */
-  function openMenu(button, id) {
-    state.menuId = id;
-    const rect = button.getBoundingClientRect();
-    menu.hidden = false;
-    const width = menu.offsetWidth;
-    const height = menu.offsetHeight;
-    let left = rect.right - width;
-    let top = rect.bottom + 4;
-    if (top + height > window.innerHeight - 8) top = rect.top - height - 4;
-    if (left < 8) left = 8;
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
-  }
-
-  function closeMenu() {
-    menu.hidden = true;
-    state.menuId = "";
-  }
-
   function removeCard(id) {
     const item = store.find(id);
     if (!item) return;
@@ -202,20 +176,6 @@
     tab.addEventListener("click", () => setFilter(tab.dataset.filter));
   });
 
-  grid.addEventListener("click", (event) => {
-    const more = event.target.closest("[data-more]");
-    if (more) { openMenu(more, more.dataset.more); return; }
-  });
-
-  menu.addEventListener("click", (event) => {
-    const action = event.target.closest("[data-menu]")?.dataset.menu;
-    const id = state.menuId;
-    if (!action || !id) return;
-    closeMenu();
-    if (action === "rename") openModal(id);
-    if (action === "delete") removeCard(id);
-  });
-
   $("#kiPrev").addEventListener("click", () => { if (state.page > 1) { state.page -= 1; render(); } });
   $("#kiNext").addEventListener("click", () => {
     const pages = Math.max(1, Math.ceil(filtered().length / state.size));
@@ -231,19 +191,14 @@
   $("#kiCancel").addEventListener("click", closeModal);
   $("#kiClose").addEventListener("click", closeModal);
   mask.addEventListener("click", closeModal);
-  $("#kiDesc").addEventListener("input", updateCount);
 
-  document.addEventListener("click", (event) => {
-    if (!menu.hidden && !event.target.closest("#kiMenu") && !event.target.closest("[data-more]")) closeMenu();
-  });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (!menu.hidden) { closeMenu(); return; }
     if (!modal.hidden) closeModal();
   });
-  window.addEventListener("resize", closeMenu);
-  window.addEventListener("scroll", closeMenu, true);
   window.addEventListener("storage", (event) => { if (event.key === store.KEY) render(); });
+
+  const cardMenu = cards.bind(grid, $("#kiMenu"), store, { edit: openModal, remove: removeCard, render, toast });
 
   if (window.BaigeUI?.hydrate) window.BaigeUI.hydrate();
   render();

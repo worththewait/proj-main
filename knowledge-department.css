@@ -40,33 +40,12 @@
 .kd-group.is-collapsed .kd-group-body { display: none; }
 .kd-grid { margin-top: 0; }
 
-/* 卡片：部门副标题、虚线页脚、问答权限与悬停删除 */
-.kd-card { position: relative; height: 150px; }
-
-.kd-icon { flex: none; }
-.kd-icon .icon { width: 24px; height: 24px; }
-.kd-icon.kd-tone-blue { background: #eaf2ff; color: #245bff; }
-.kd-icon.kd-tone-cyan { background: #e6f6f8; color: #078b98; }
-.kd-icon.kd-tone-violet { background: #efecff; color: #6d5ef7; }
-.kd-icon.kd-tone-teal { background: #e6f5f1; color: #0f8f7a; }
-.kd-icon.kd-tone-amber { background: #fff4e2; color: #b4741a; }
-
-.kd-dept {
-  margin: 3px 0 0;
-  overflow: hidden;
-  color: #909399;
-  font-size: 12px;
-  font-weight: 700;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.kd-card .ki-meta { margin-top: 8px; gap: 6px; }
-.kd-card .ki-meta b { font-weight: 700; }
-
-.kd-foot { margin-top: auto; padding-top: 8px; border-top: 1px dashed #e0e5f0; }
-.kd-actions { display: flex; align-items: center; gap: 4px; }
+/* 部门卡片保留自定义图标和问答权限入口。 */
+.ki-icon.kd-tone-blue { background: var(--accent-soft); color: var(--accent); }
+.ki-icon.kd-tone-cyan { background: #e6f6f8; color: #078b98; }
+.ki-icon.kd-tone-violet { background: var(--ai-soft); color: var(--ai); }
+.ki-icon.kd-tone-teal { background: #e6f5f1; color: #0f8f7a; }
+.ki-icon.kd-tone-amber { background: #fff4e2; color: #b4741a; }
 
 .kd-qa {
   height: 27px;
@@ -81,24 +60,6 @@
   transition: color 160ms ease, border-color 160ms ease;
 }
 .kd-qa:hover { border-color: var(--accent); color: var(--accent); }
-
-.kd-trash {
-  position: absolute;
-  top: 11px;
-  right: 11px;
-  display: none;
-  width: 26px;
-  height: 26px;
-  place-items: center;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: #c2c9d6;
-  cursor: pointer;
-}
-.kd-card:hover .kd-trash { display: grid; }
-.kd-trash:hover { background: #fdf2f2; color: #e0403f; }
-.kd-trash .icon { width: 15px; height: 15px; }
 
 /* 部门筛选 */
 .kd-filter { position: relative; }

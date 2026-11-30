@@ -17,6 +17,8 @@ function boot() {
   // 数据层通过 window.localStorage 读写，测试里把模拟存储挂到同一个对象上。
   const window = { dispatchEvent() {}, localStorage };
   const context = vm.createContext({ window, localStorage, console, JSON, Math, Number, String, Object, Array, Date, CustomEvent });
+  const descriptionLimit = "src/knowledge-description-limit.js";
+  vm.runInContext(read(descriptionLimit), context, { filename: descriptionLimit });
   vm.runInContext(read("src/knowledge-department-store.js"), context, { filename: "knowledge-department-store.js" });
   return { store: window.BaigeKnowledgeDepartmentStore, memory };
 }
@@ -79,6 +81,32 @@ test("问答权限：默认全部人员，部分人员保存人员与部门范�
   assert.equal(saved.qaPersons.join(","), "p2,p4");
   assert.equal(saved.qaDepts.join(","), "情报研究所");
   assert.equal(store.PEOPLE.length, 6);
+});
+
+test("部门知识库停用后仍保留分组和问答配置，并允许重新启用", () => {
+  const { store, memory } = boot();
+  const original = store.find("kbd-4");
+  assert.equal(original.enabled, true);
+  store.update(original.id, { enabled: false });
+  assert.equal(store.find(original.id).enabled, false);
+  assert.equal(JSON.parse(memory.get(store.KEY)).find(item => item.id === original.id).enabled, false);
+  assert.equal(store.groups().find(group => group.dept === original.dept).count, 2);
+  assert.equal(store.find(original.id).qaPersons.join(","), original.qaPersons.join(","));
+  store.update(original.id, { enabled: true });
+  assert.equal(store.find(original.id).enabled, true);
+});
+
+test("部门知识库统一验证 1000 字描述，其他编辑保留旧版超长原描述", () => {
+  const { store } = boot();
+  const desc = "船".repeat(1000);
+  const item = store.add({ name: "千字测试", dept: "技术经济中心", desc });
+  assert.equal(store.find(item.id).desc, desc);
+  assert.throws(() => store.add({ name: "超长测试", desc: desc + "舶" }), /1000/);
+  assert.throws(() => store.update(item.id, { desc: desc + "舶" }), /1000/);
+  assert.equal(store.update(item.id, { desc: "舶" + desc.slice(1) }).desc.length, 1000);
+  store.save(store.all().map(row => row.id === item.id ? { ...row, desc: desc + "舶" } : row));
+  store.update(item.id, { enabled: false });
+  assert.equal(store.find(item.id).desc, desc + "舶");
 });
 
 test("页面脚本具备部门筛选、分组收起、图标选择与问答权限", () => {

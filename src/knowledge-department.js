@@ -1,5 +1,5 @@
 /* 后台「知识库管理 → 部门知识库」：按部门分组的卡片列表、部门筛选、
-   全部收起、新建/重命名/删除，以及卡片上的「问答权限」。 */
+   全部收起、新建/编辑/删除，以及卡片上的「问答权限」。 */
 (() => {
   "use strict";
 
@@ -7,20 +7,24 @@
   if (!store) return;
 
   const $ = (sel) => document.querySelector(sel);
+  const cards = window.BaigeKnowledgeAdminCards;
   const groupsEl = $("#kdGroups");
   const emptyEl = $("#kdEmpty");
   const totalEl = $("#kdTotal");
   const toastEl = $("#kdToast");
   const modal = $("#kdModal");
   const mask = $("#kdMask");
-  const menu = $("#kdMenu");
   const qaModal = $("#kdQaModal");
+  const description = $("#kdDesc");
+  const formError = $("#kdError");
+  const { MAX_LENGTH, LIMIT_MESSAGE, bindField } = window.BaigeKnowledgeDescriptionLimit;
+  const syncDescription = bindField(description, $("#kdCount"), length => {
+    if (length <= MAX_LENGTH && formError.textContent === LIMIT_MESSAGE) formError.textContent = "";
+  });
 
   const icon = (name) => (window.BaigeUI ? window.BaigeUI.icon(name) : "");
   const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 
-  const CLOCK = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>';
-  const DOTS = '<svg class="icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg>';
   const CARET = '<svg class="kd-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 
   const state = {
@@ -28,7 +32,6 @@
     depts: new Set(),
     collapsed: new Set(),
     editing: null,
-    menuId: "",
     qaId: "",
     iconKey: store.ICONS[0].key,
     iconTone: store.ICONS[0].tone,
@@ -55,28 +58,6 @@
     });
   }
 
-  function cardHTML(item) {
-    const name = escapeHtml(item.name);
-    return `<article class="ki-card kd-card" data-id="${escapeHtml(item.id)}">
-      <button class="kd-trash" type="button" data-del="${escapeHtml(item.id)}" aria-label="删除知识库" title="删除">${icon("trash")}</button>
-      <div class="ki-card-top">
-        <span class="ki-icon kd-icon kd-tone-${escapeHtml(item.tone || "blue")}" aria-hidden="true">${icon(item.icon || "folder")}</span>
-        <div class="ki-copy">
-          <h3 class="ki-name" title="${name}">${name}</h3>
-          <p class="kd-dept">${escapeHtml(item.dept)}</p>
-        </div>
-      </div>
-      <div class="ki-meta"><b>${escapeHtml(item.owner)}</b><span>${Number(item.count) || 0} 篇文档</span></div>
-      <div class="ki-foot-row kd-foot">
-        <span class="ki-time">${CLOCK}${escapeHtml(item.updatedAt)}</span>
-        <div class="kd-actions">
-          <button class="kd-qa" type="button" data-qa="${escapeHtml(item.id)}">问答权限</button>
-          <button class="ki-more" type="button" data-more="${escapeHtml(item.id)}" aria-label="更多操作">${DOTS}</button>
-        </div>
-      </div>
-    </article>`;
-  }
-
   function groupHTML(group) {
     const collapsed = state.collapsed.has(group.dept);
     const dept = escapeHtml(group.dept);
@@ -90,12 +71,13 @@
         <button class="kd-group-collapse" type="button" data-toggle="${dept}">${collapsed ? "展开" : "收起"}</button>
       </div>
       <div class="kd-group-body">
-        <div class="ki-grid kd-grid">${group.items.map(cardHTML).join("")}</div>
+        <div class="ki-grid kd-grid">${group.items.map(item => cards.card(item, "kdMenu", true)).join("")}</div>
       </div>
     </section>`;
   }
 
   function render() {
+    cardMenu.close();
     const list = filtered();
     const groups = store.groups(list);
     groupsEl.innerHTML = groups.map(groupHTML).join("");
@@ -142,7 +124,7 @@
     render();
   }
 
-  /* ---------- 新建 / 重命名 ---------- */
+  /* ---------- 新建 / 编辑 ---------- */
 
   function fillDeptOptions() {
     $("#kdDept").insertAdjacentHTML("beforeend", store.DEPTS
@@ -160,22 +142,24 @@
   }
 
   function openModal(id) {
-    closeMenu();
-    state.editing = id || null;
+    cardMenu.close();
     const item = id ? store.find(id) : null;
-    $("#kdModalTitle").textContent = id ? "重命名知识库" : "新建知识库";
+    if (id && !item) return;
+    state.editing = id || null;
+    $("#kdModalTitle").textContent = id ? "编辑知识库" : "新建知识库";
     $("#kdSave").textContent = id ? "保存" : "确定";
     $("#kdDept").value = item ? item.dept : (state.depts.size === 1 ? [...state.depts][0] : "");
     $("#kdName").value = item ? item.name : "";
-    $("#kdDesc").value = item ? item.desc : "";
+    description.value = item?.desc ?? "";
     state.iconKey = item ? item.icon : store.ICONS[0].key;
     state.iconTone = item ? item.tone : store.ICONS[0].tone;
-    $("#kdError").textContent = "";
+    formError.textContent = "";
     renderIconPicker();
-    updateCount();
     modal.hidden = false;
     mask.hidden = false;
     document.body.style.overflow = "hidden";
+    syncDescription();
+    modal.querySelector(".ki-modal-body").scrollTop = 0;
     $("#kdName").focus();
   }
 
@@ -183,29 +167,35 @@
     modal.hidden = true;
     mask.hidden = true;
     document.body.style.overflow = "";
+    const editing = state.editing;
     state.editing = null;
-  }
-
-  function updateCount() {
-    const length = Array.from($("#kdDesc").value).length;
-    $("#kdCount").textContent = `${length} / 200`;
+    if (!editing || !cardMenu.focusMore(editing)) $("#kdNew").focus({ preventScroll: true });
   }
 
   function submit(event) {
     if (event) event.preventDefault();
     const dept = $("#kdDept").value;
     const name = $("#kdName").value.trim();
-    const desc = $("#kdDesc").value.trim();
-    if (!dept) { $("#kdError").textContent = "请选择所属部门"; $("#kdDept").focus(); return; }
-    if (!name) { $("#kdError").textContent = "请填写知识库名称"; $("#kdName").focus(); return; }
-    if (!desc) { $("#kdError").textContent = "请填写知识库描述"; $("#kdDesc").focus(); return; }
+    const desc = description.value;
+    if (!dept) { formError.textContent = "请选择所属部门"; $("#kdDept").focus(); return; }
+    if (!name) { formError.textContent = "请填写知识库名称"; $("#kdName").focus(); return; }
+    if (!desc.trim()) { formError.textContent = "请填写知识库描述"; description.focus(); return; }
+    if (desc.length > MAX_LENGTH) {
+      syncDescription();
+      formError.textContent = LIMIT_MESSAGE;
+      description.focus();
+      return;
+    }
     const duplicate = store.all().some((item) => item.name === name && item.id !== state.editing);
-    if (duplicate) { $("#kdError").textContent = "已存在同名知识库，请换一个名称"; $("#kdName").focus(); return; }
+    if (duplicate) { formError.textContent = "已存在同名知识库，请换一个名称"; $("#kdName").focus(); return; }
 
     if (state.editing) {
-      store.update(state.editing, { name, desc, dept, icon: state.iconKey, tone: state.iconTone });
-      closeModal();
+      if (!store.update(state.editing, { name, desc, dept, icon: state.iconKey, tone: state.iconTone })) {
+        formError.textContent = "该知识库已被删除";
+        return;
+      }
       render();
+      closeModal();
       toast("知识库已更新");
       return;
     }
@@ -220,25 +210,6 @@
   }
 
   /* ---------- 卡片菜单 ---------- */
-
-  function openMenu(button, id) {
-    state.menuId = id;
-    const rect = button.getBoundingClientRect();
-    menu.hidden = false;
-    const width = menu.offsetWidth;
-    const height = menu.offsetHeight;
-    let left = rect.right - width;
-    let top = rect.bottom + 4;
-    if (top + height > window.innerHeight - 8) top = rect.top - height - 4;
-    if (left < 8) left = 8;
-    menu.style.left = `${Math.round(left)}px`;
-    menu.style.top = `${Math.round(top)}px`;
-  }
-
-  function closeMenu() {
-    menu.hidden = true;
-    state.menuId = "";
-  }
 
   function removeCard(id) {
     const item = store.find(id);
@@ -292,7 +263,7 @@
   }
 
   function openQa(id) {
-    closeMenu();
+    cardMenu.close();
     const item = store.find(id);
     if (!item) return;
     state.qaId = id;
@@ -386,27 +357,13 @@
   groupsEl.addEventListener("click", (event) => {
     const toggle = event.target.closest("[data-toggle]");
     if (toggle) { toggleGroup(toggle.dataset.toggle); return; }
-    const more = event.target.closest("[data-more]");
-    if (more) { openMenu(more, more.dataset.more); return; }
     const qa = event.target.closest("[data-qa]");
-    if (qa) { openQa(qa.dataset.qa); return; }
-    const del = event.target.closest("[data-del]");
-    if (del) { closeMenu(); removeCard(del.dataset.del); }
-  });
-
-  menu.addEventListener("click", (event) => {
-    const action = event.target.closest("[data-menu]")?.dataset.menu;
-    const id = state.menuId;
-    if (!action || !id) return;
-    closeMenu();
-    if (action === "rename") openModal(id);
-    if (action === "delete") removeCard(id);
+    if (qa) openQa(qa.dataset.qa);
   });
 
   modal.addEventListener("submit", submit);
   $("#kdCancel").addEventListener("click", closeModal);
   $("#kdClose").addEventListener("click", closeModal);
-  $("#kdDesc").addEventListener("input", updateCount);
   $("#kdDept").addEventListener("change", () => { $("#kdError").textContent = ""; });
   $("#kdIcons").addEventListener("click", (event) => {
     const option = event.target.closest("[data-icon-key]");
@@ -480,7 +437,6 @@
   });
 
   document.addEventListener("click", (event) => {
-    if (!menu.hidden && !event.target.closest("#kdMenu") && !event.target.closest("[data-more]")) closeMenu();
     if (!$("#kdFilterPanel").hidden && !event.target.closest("#kdFilter")) toggleFilter(false);
     if (!$("#kdScopePanel").hidden && !event.target.closest("#kdScope") && !event.target.closest("#kdScopePanel")) {
       $("#kdScopePanel").hidden = true;
@@ -490,15 +446,14 @@
 
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
-    if (!menu.hidden) { closeMenu(); return; }
     if (!$("#kdScopePanel").hidden) { $("#kdScopePanel").hidden = true; return; }
     if (!qaModal.hidden) { closeQa(); return; }
     if (!modal.hidden) closeModal();
   });
 
-  window.addEventListener("resize", closeMenu);
-  window.addEventListener("scroll", closeMenu, true);
   window.addEventListener("storage", (event) => { if (event.key === store.KEY) render(); });
+
+  const cardMenu = cards.bind(groupsEl, $("#kdMenu"), store, { edit: openModal, remove: removeCard, render, toast });
 
   if (window.BaigeUI?.hydrate) window.BaigeUI.hydrate();
   fillDeptOptions();

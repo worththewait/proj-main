@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>行业知识库管理 · 后台系统</title>
   <link rel="stylesheet" href="../styles.css?v=20261027-management">
-  <link rel="stylesheet" href="../knowledge-industry.css?v=20261125-knowledge">
+  <link rel="stylesheet" href="../knowledge-industry.css?v=20261130-description-limit">
 </head>
 <body class="module-page ki-page">
   <main class="module-main">
@@ -19,7 +19,7 @@
           <h1>行业知识库管理</h1>
           <div class="ki-tools">
             <label class="ki-search">
-              <span class="ki-search-icon" data-icon="search" aria-hidden="true"></span>
+              <span class="ki-search-icon" aria-hidden="true"><span data-icon="search"></span></span>
               <input id="kiKeyword" type="text" placeholder="搜索知识库名称" autocomplete="off">
             </label>
             <button class="secondary-button ki-btn" id="kiSmart" type="button">智能搜索</button>
@@ -70,10 +70,10 @@
         <span>知识库名称<b>*</b></span>
         <input class="ki-input" id="kiName" type="text" maxlength="30" placeholder="请输入知识库名称" autocomplete="off">
       </label>
-      <label class="ki-field ki-field-desc">
+      <label class="ki-field">
         <span>知识库描述</span>
-        <textarea class="ki-input ki-textarea" id="kiDesc" maxlength="200" placeholder="简要说明这个知识库收录什么内容"></textarea>
-        <em class="ki-count" id="kiCount">0 / 200</em>
+        <textarea class="ki-input ki-description-text" id="kiDesc" rows="5" aria-describedby="kiCount" placeholder="简要说明这个知识库收录什么内容"></textarea>
+        <span class="ki-description-count" id="kiCount"></span>
       </label>
       <p class="ki-error" id="kiError" role="alert"></p>
     </div>
@@ -84,14 +84,18 @@
   </form>
 
   <div class="ki-menu" id="kiMenu" role="menu" hidden>
-    <button type="button" role="menuitem" data-menu="rename">重命名</button>
-    <button type="button" role="menuitem" data-menu="delete" class="is-danger">删除</button>
+    <button type="button" role="menuitem" tabindex="-1" data-menu="edit">编辑</button>
+    <button type="button" role="menuitem" tabindex="-1" data-menu="toggle">停用</button>
   </div>
 
   <div class="ki-toast" id="kiToast" role="status" hidden></div>
 
   <script src="../src/ui.js?v=20261109-diagram-tools"></script>
-  <script src="../src/knowledge-industry-store.js?v=20261125-knowledge"></script>
-  <script src="../src/knowledge-industry.js?v=20261125-knowledge"></script>
+  <script src="../src/knowledge-description-limit.js?v=20261130-description-limit"></script>
+  <script src="../src/knowledge-description-draft.js?v=20261130-description-limit"></script>
+  <script src="../src/knowledge-description-dialog.js?v=20261130-description-limit"></script>
+  <script src="../src/knowledge-admin-cards.js?v=20261130-ai-description"></script>
+  <script src="../src/knowledge-industry-store.js?v=20261130-description-limit"></script>
+  <script src="../src/knowledge-industry.js?v=20261130-description-limit"></script>
 </body>
 </html>

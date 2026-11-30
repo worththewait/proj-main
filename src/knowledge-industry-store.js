@@ -2,6 +2,7 @@
 (() => {
   "use strict";
 
+  const { normalize: normalizeDescription } = window.BaigeKnowledgeDescriptionLimit;
   const KEY = "baige.knowledge.industry.v1";
   const OWNER = "系统管理员";
   const SEED = [
@@ -71,7 +72,7 @@
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   };
 
-  function all() {
+  function read() {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw === null) return clone(SEED);
@@ -81,6 +82,8 @@
       return clone(SEED);
     }
   }
+
+  const all = () => read().map((item) => ({ ...item, enabled: item.enabled !== false }));
 
   function save(list) {
     try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* file:// 或隐私模式 */ }
@@ -95,10 +98,11 @@
     const item = {
       id: `kb-${Date.now()}`,
       name: String(input.name || "").trim(),
-      desc: String(input.desc || "").trim(),
+      desc: normalizeDescription(input.desc),
       owner: OWNER,
       count: 0,
       updatedAt: stamp(),
+      enabled: true,
     };
     list.unshift(item);
     save(list);
@@ -110,7 +114,8 @@
     const item = list.find((entry) => entry.id === id);
     if (!item) return null;
     if (Object.hasOwn(input, "name")) item.name = String(input.name || "").trim();
-    if (Object.hasOwn(input, "desc")) item.desc = String(input.desc || "").trim();
+    if (Object.hasOwn(input, "desc")) item.desc = normalizeDescription(input.desc);
+    if (typeof input.enabled === "boolean") item.enabled = input.enabled;
     item.updatedAt = stamp();
     save(list);
     return item;
